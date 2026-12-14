@@ -1,0 +1,51 @@
+# Hub Pessoal
+
+Site pessoal com login para organizar a vida. Primeiro módulo: **Financeiro**
+(contas e cartões, entradas e saídas, contas a pagar/receber, parcelamentos e contas mensais).
+
+- **Front-end:** React + Vite + TypeScript + Tailwind, site estático no GitHub Pages
+- **Login e banco:** Supabase (Auth com e-mail e senha + Postgres com Row Level Security)
+- **Endereço:** https://financeiro.wagnergobbi.com.br
+
+## Primeira configuração
+
+### 1. Supabase
+1. Crie um projeto novo em https://supabase.com (região São Paulo).
+2. **SQL Editor → New query**: cole o conteúdo de `supabase/migrations/0001_financeiro.sql` e clique em **Run**.
+3. **Authentication → Users → Add user → Create new user**: seu e-mail e uma senha forte, com *Auto Confirm User* marcado.
+4. **Authentication → Sign In / Providers**: desligue **Allow new users to sign up** (assim só você entra).
+5. **Authentication → URL Configuration**: *Site URL* = `https://financeiro.wagnergobbi.com.br` e, em *Redirect URLs*, adicione `https://financeiro.wagnergobbi.com.br/**` (usado no "Esqueci minha senha").
+6. **Project Settings → API Keys**: copie a *Project URL* e a *Publishable key* (`sb_publishable_...`).
+   Nunca use a *secret key* no site.
+
+### 2. GitHub
+1. **Settings → Secrets and variables → Actions → Variables**: crie
+   `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` com os valores acima.
+2. **Settings → Pages → Source**: *GitHub Actions*. Em *Custom domain*: `financeiro.wagnergobbi.com.br`
+   e marque *Enforce HTTPS* quando liberar.
+3. Rode o workflow **Deploy no GitHub Pages** (aba Actions) ou faça um push na `main`.
+
+### 3. DNS
+No provedor do domínio, crie um registro **CNAME** `financeiro` → `waggobbi.github.io`.
+
+## Desenvolvimento local
+
+```bash
+npm install
+cp .env.example .env.local   # preencha com URL e publishable key
+npm run dev
+```
+
+Para um Supabase local (precisa de Docker): `npx supabase start` aplica a migração;
+use a URL e a publishable key que ele mostra.
+
+## Segurança
+- A publishable key é pública por design; quem protege os dados são as políticas RLS:
+  cada tabela `fin_*` só deixa o dono (`auth.uid() = user_id`) ler e gravar.
+- Um gatilho impede apontar um lançamento para conta/categoria de outro usuário.
+- Cadastro aberto deve ficar desligado no Supabase.
+
+## Como adicionar um módulo (ex.: listas de compras)
+1. Crie `src/modules/<nome>/index.tsx` exportando um `HubModule` (nome, ícone, menu e rotas).
+2. Registre em `src/modules/registry.ts`.
+3. Crie uma migração `supabase/migrations/000N_<nome>.sql` com prefixo próprio nas tabelas e RLS igual à do financeiro.
