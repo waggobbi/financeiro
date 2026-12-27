@@ -45,7 +45,9 @@ async function preencher(c) {
   await por('fin_transferencias', { origem_id: conta.id, destino_id: outra.id, valor: 5, data: '2026-01-12' })
   ok(await c.from('fin_email_config').insert({ para: ['ana@exemplo.test'] }), 'fin_email_config')
   linhas.fin_email_config = ok(await c.from('fin_email_config').select().single(), 'fin_email_config')
-  return { linhas, conta, outra, cartao, categoria, parc, lanc, cofre }
+  const lista = await por('compras_listas', { nome: 'Só minha' })
+  await por('compras_itens', { lista_id: lista.id, nome: 'Presente' })
+  return { linhas, lista, conta, outra, cartao, categoria, parc, lanc, cofre }
 }
 
 const ana = await pessoa('ana')
@@ -115,6 +117,8 @@ await nega('pagamento pela conta da Ana', bia.c.from('fin_pagamentos_cartao').in
 await nega('cofrinho da Ana', bia.c.from('fin_cofrinho_movs').insert({ cofrinho_id: da.cofre.id, tipo: 'inicial', valor: 1, data: '2026-01-01' }))
 await nega('cofrinho com a conta da Ana', bia.c.from('fin_cofrinho_movs').insert({ cofrinho_id: db.cofre.id, conta_id: da.conta.id, tipo: 'guardar', valor: 1, data: '2026-01-01' }))
 await nega('transferência para a Ana', bia.c.from('fin_transferencias').insert({ origem_id: db.conta.id, destino_id: da.conta.id, valor: 1, data: '2026-01-01' }))
+await nega('item na lista da Ana', bia.c.from('compras_itens').insert({ lista_id: da.lista.id, nome: 'x' }))
+await nega('item na lista da Ana pela função', bia.c.rpc('compras_adicionar', { p_lista: da.lista.id, p_nome: 'Presente' }))
 await nega('comprovante no lançamento da Ana', bia.c.from('fin_comprovantes').insert({ lancamento_id: da.lanc.id, nome: 'x', caminho: `${bia.id}/x` }))
 // funções do banco
 await bia.c.rpc('fin_mudar_fechamento', { p_conta: da.cartao.id, p_fatura: '2026-02-01', p_data: null })
@@ -160,6 +164,35 @@ await nega('a Ana entrou em dois grupos', ana.c.rpc('hub_convidar', { p_email: b
 // estar no grupo não abre o financeiro
 for (const t of tabelas.filter((t) => t.startsWith('fin_')))
   conferir(ok(await caio.c.from(t).select('*'), t).length === 0, `${t}: o Caio vê o que é só da Ana`)
+
+// 7. listas de compras: a compartilhada é dos dois; a outra continua só da Ana
+const dosDois = ok(await ana.c.from('compras_listas').insert({ nome: 'Mercado', grupo_id: grupo }).select().single(), 'lista dos dois')
+await nega('a Bia criou lista no grupo dos outros', bia.c.from('compras_listas').insert({ nome: 'x', grupo_id: grupo }))
+await nega('a Bia pôs item na lista dos dois', bia.c.rpc('compras_adicionar', { p_lista: dosDois.id, p_nome: 'x' }))
+ok(await ana.c.rpc('compras_adicionar', { p_lista: dosDois.id, p_nome: 'Leite', p_quantidade: '2' }), 'item')
+const listasDoCaio = ok(await caio.c.from('compras_listas').select('*'), 'listas')
+conferir(listasDoCaio.length === 1 && listasDoCaio[0].id === dosDois.id, 'o Caio não vê só a lista dos dois')
+const itensDoCaio = ok(await caio.c.from('compras_itens').select('*'), 'itens')
+conferir(itensDoCaio.length === 1 && itensDoCaio[0].nome === 'Leite', 'o Caio não vê só os itens da lista dos dois')
+ok(await caio.c.from('compras_itens').update({ estado: 'carrinho' }).eq('id', itensDoCaio[0].id), 'marcar')
+await bia.c.rpc('compras_terminar', { p_itens: [itensDoCaio[0].id] })
+const leite = async () => ok(await ana.c.from('compras_itens').select('*').eq('lista_id', dosDois.id).single(), 'leite')
+conferir((await leite()).estado === 'carrinho', 'o Caio não marcou, ou a Bia terminou a compra dos outros')
+ok(await caio.c.rpc('compras_terminar', { p_itens: [itensDoCaio[0].id] }), 'terminar')
+ok(await caio.c.rpc('compras_adicionar', { p_lista: dosDois.id, p_nome: 'leite' }), 'de novo')
+const denovo = await leite()
+conferir(denovo.estado === 'comprar' && denovo.vezes === 1 && denovo.quantidade === '2', 'o produto repetido não voltou para a lista')
+await nega('o Caio passou o item para outra lista', caio.c.from('compras_itens').update({ lista_id: da.lista.id }).eq('id', denovo.id))
+// só quem criou muda ou apaga a lista
+await caio.c.from('compras_listas').update({ nome: 'x', grupo_id: null }).eq('id', dosDois.id)
+await caio.c.from('compras_listas').delete().eq('id', dosDois.id)
+const intacta = ok(await ana.c.from('compras_listas').select('*').eq('id', dosDois.id), 'lista')[0]
+conferir(intacta?.nome === 'Mercado' && intacta.grupo_id === grupo, 'o Caio mudou ou apagou a lista da Ana')
+// contas separadas: a lista fica com quem criou
+ok(await caio.c.rpc('hub_encerrar_grupo'), 'separar')
+conferir(ok(await caio.c.from('compras_listas').select('*'), 'listas').length === 0, 'separado, o Caio ainda vê a lista da Ana')
+conferir(ok(await caio.c.from('compras_itens').select('*'), 'itens').length === 0, 'separado, o Caio ainda vê os itens da Ana')
+conferir(ok(await ana.c.from('compras_listas').select('*'), 'listas').length === 2, 'separada, a Ana perdeu uma lista')
 
 await chefe.storage.from('comprovantes').remove([caminho])
 for (const p of [ana, bia, caio]) await chefe.auth.admin.deleteUser(p.id)

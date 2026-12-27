@@ -1,4 +1,5 @@
 import type { HubModule } from '../registry'
+import { BlocoFinanceiro } from './components/BlocoFinanceiro'
 import { NovoLancamento } from './components/NovoLancamento'
 import { APagar } from './pages/APagar'
 import { Cartoes } from './pages/Cartoes'
@@ -26,6 +27,7 @@ export const financeiro: HubModule = {
     { to: '/financeiro/emails', label: 'E-mails' },
   ],
   acao: { label: 'Novo lançamento', Componente: NovoLancamento },
+  Bloco: BlocoFinanceiro,
   rotas: [
     { path: 'financeiro', element: <ResumoFinanceiro /> },
     { path: 'financeiro/lancamentos', element: <Lancamentos /> },
