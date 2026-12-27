@@ -45,3 +45,5 @@ export const TIPOS_CONTA: Record<Conta['tipo'], string> = {
   investimento: 'Investimento',
   outro: 'Outro',
 }
+
+export const CONTA_NOVA: Partial<Conta> = { tipo: 'corrente', cor: '#1d3fbb', ativo: true, saldo_inicial: 0 }

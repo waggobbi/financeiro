@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Erro } from '../../../components/Erro'
 import { Modal } from '../../../components/Modal'
-import { moeda, parseValor } from '../../../lib/format'
+import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
+import { moeda } from '../../../lib/format'
 import { excluirCategoria, excluirConta, listarSaldos, salvarCategoria, salvarConta, useCadastros, useCarregar } from '../api'
-import { TIPOS_CONTA, type Categoria, type Conta, type Tipo } from '../types'
+import { ContaForm } from '../components/ContaForm'
+import { CONTA_NOVA, TIPOS_CONTA, type Categoria, type Conta, type Tipo } from '../types'
 
 export function Contas() {
   const cad = useCadastros()
@@ -12,8 +14,8 @@ export function Contas() {
   const [cat, setCat] = useState<Partial<Categoria> | null>(null)
   const [erro, setErro] = useState<string | null>(null)
 
-  if (cad.erro || saldos.erro) return <Erro msg={cad.erro ?? saldos.erro} />
-  if (!cad.dados || !saldos.dados) return <div className="text-slate-500">Carregando…</div>
+  if (cad.erro || saldos.erro) return <Corpo><Erro msg={cad.erro ?? saldos.erro} /></Corpo>
+  if (!cad.dados || !saldos.dados) return <Carregando />
   const { contas, categorias } = cad.dados
   const recarregar = () => (cad.recarregar(), saldos.recarregar())
 
@@ -27,49 +29,49 @@ export function Contas() {
     }
   }
 
-  return (
-    <div className="space-y-8">
-      <Erro msg={erro} />
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h1 className="text-xl font-semibold">Contas e cartões</h1>
-          <button className="btn-primary" onClick={() => setConta({ tipo: 'corrente', cor: '#2563eb', ativo: true, saldo_inicial: 0 })}>+ Conta</button>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {contas.map((c) => (
-            <button key={c.id} onClick={() => setConta(c)} className={`card text-left transition hover:border-indigo-300 ${c.ativo ? '' : 'opacity-50'}`}>
-              <div className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded-full" style={{ background: c.cor }} />
-                <span className="font-medium">{c.nome}</span>
-              </div>
-              <div className="text-xs text-slate-500">{TIPOS_CONTA[c.tipo]}{!c.ativo && ' · inativa'}</div>
-              <div className={`mt-2 text-xl font-semibold ${(saldos.dados![c.id] ?? 0) < 0 ? 'text-red-600' : ''}`}>{moeda(saldos.dados![c.id] ?? 0)}</div>
-            </button>
-          ))}
-          {contas.length === 0 && <div className="card text-sm text-slate-500">Nenhuma conta cadastrada.</div>}
-        </div>
-      </section>
+  const saldoDe = (c: Conta) => saldos.dados![c.id] ?? 0
+  const total = contas.filter((c) => c.ativo && c.tipo !== 'cartao_credito').reduce((a, c) => a + saldoDe(c), 0)
 
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Categorias</h2>
-          <button className="btn-ghost border border-slate-200" onClick={() => setCat({ tipo: 'saida', cor: '#64748b' })}>+ Categoria</button>
+  return (
+    <>
+      <Topo titulo="Contas" acoes={<button className="btn-topo" onClick={() => setConta(CONTA_NOVA)}>Adicionar conta</button>}>
+        <Numero rotulo="Saldo, sem cartões de crédito" valor={moeda(total)} destaque />
+      </Topo>
+      <Corpo>
+        <Erro msg={erro} />
+        {contas.length === 0 ? (
+          <div className="vazio">Nenhuma conta cadastrada. Adicione a primeira para acompanhar seu saldo.</div>
+        ) : (
+          <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+            {contas.map((c) => (
+              <button key={c.id} onClick={() => setConta(c)} className={`cursor-pointer rounded p-5 text-left transition hover:brightness-95 ${c.ativo ? 'bg-claro' : 'bg-nevoa text-suave'}`}>
+                <div className="flex items-center gap-2 text-[17px] font-bold"><span className="size-3.5 rounded-[3px]" style={{ background: c.cor }} />{c.nome}</div>
+                <div>{TIPOS_CONTA[c.tipo]}{!c.ativo && ', inativa'}</div>
+                <div className={`mt-4 text-[28px] font-extrabold leading-none tracking-tight ${saldoDe(c) < 0 ? 'text-alerta' : ''}`}>{moeda(saldoDe(c))}</div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="mb-4 mt-12 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="titulo">Categorias</h2>
+          <button className="btn-ghost" onClick={() => setCat({ tipo: 'saida', cor: '#64748b' })}>Adicionar categoria</button>
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-8 md:grid-cols-2">
           {(['saida', 'entrada'] as Tipo[]).map((t) => (
-            <div key={t} className="card">
-              <h3 className="mb-2 text-sm font-semibold">{t === 'saida' ? 'Saídas' : 'Entradas'}</h3>
-              <div className="flex flex-wrap gap-2">
+            <section key={t}>
+              <h3 className="mb-2 text-[17px] font-bold">{t === 'saida' ? 'Saídas' : 'Entradas'}</h3>
+              <div className="flex flex-wrap gap-1">
                 {categorias.filter((c) => c.tipo === t).map((c) => (
-                  <button key={c.id} onClick={() => setCat(c)} className="rounded-full border px-3 py-1 text-sm hover:bg-slate-50" style={{ borderColor: c.cor, color: c.cor }}>
-                    {c.nome}
+                  <button key={c.id} onClick={() => setCat(c)} className="btn bg-nevoa px-3 hover:bg-claro">
+                    <span className="size-3 rounded-[3px]" style={{ background: c.cor }} />{c.nome}
                   </button>
                 ))}
               </div>
-            </div>
+            </section>
           ))}
         </div>
-      </section>
+      </Corpo>
 
       {conta && (
         <Modal titulo={conta.id ? 'Editar conta' : 'Nova conta'} onClose={() => setConta(null)}>
@@ -89,53 +91,7 @@ export function Contas() {
           />
         </Modal>
       )}
-    </div>
-  )
-}
-
-function ContaForm({ inicial, onSalvar, onExcluir }: { inicial: Partial<Conta>; onSalvar: (c: Partial<Conta>) => void; onExcluir?: () => void }) {
-  const [c, setC] = useState(inicial)
-  const [saldo, setSaldo] = useState(String(inicial.saldo_inicial ?? 0).replace('.', ','))
-  const [erro, setErro] = useState<string | null>(null)
-  function enviar(e: FormEvent) {
-    e.preventDefault()
-    const s = parseValor(saldo || '0')
-    if (!c.nome?.trim()) return setErro('Informe o nome.')
-    if (Number.isNaN(s)) return setErro('Saldo inválido.')
-    onSalvar({ id: c.id, nome: c.nome.trim(), tipo: c.tipo, cor: c.cor, ativo: c.ativo, saldo_inicial: s })
-  }
-  return (
-    <form onSubmit={enviar} className="space-y-3">
-      <Erro msg={erro} />
-      <div>
-        <label className="label">Nome</label>
-        <input className="input" value={c.nome ?? ''} onChange={(e) => setC({ ...c, nome: e.target.value })} placeholder="Ex.: Nubank" autoFocus />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="label">Tipo</label>
-          <select className="input" value={c.tipo} onChange={(e) => setC({ ...c, tipo: e.target.value as Conta['tipo'] })}>
-            {Object.entries(TIPOS_CONTA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="label">Saldo inicial (R$)</label>
-          <input className="input" inputMode="decimal" value={saldo} onChange={(e) => setSaldo(e.target.value)} />
-        </div>
-      </div>
-      <div className="flex items-center gap-4">
-        <label className="flex items-center gap-2 text-sm">
-          Cor <input type="color" value={c.cor} onChange={(e) => setC({ ...c, cor: e.target.value })} />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={c.ativo ?? true} onChange={(e) => setC({ ...c, ativo: e.target.checked })} /> Ativa
-        </label>
-      </div>
-      <div className="flex justify-between pt-2">
-        {onExcluir ? <button type="button" className="btn-danger" onClick={onExcluir}>Excluir</button> : <span />}
-        <button className="btn-primary">Salvar</button>
-      </div>
-    </form>
+    </>
   )
 }
 
@@ -149,16 +105,16 @@ function CategoriaForm({ inicial, onSalvar, onExcluir }: { inicial: Partial<Cate
       }}
       className="space-y-3"
     >
-      <div>
-        <label className="label">Nome</label>
+      <label className="block">
+        <span className="label">Nome</span>
         <input className="input" value={c.nome ?? ''} onChange={(e) => setC({ ...c, nome: e.target.value })} autoFocus />
-      </div>
+      </label>
       <div className="flex items-center gap-4">
-        <select className="input w-auto" value={c.tipo} onChange={(e) => setC({ ...c, tipo: e.target.value as Tipo })}>
+        <select aria-label="Tipo" className="input w-auto" value={c.tipo} onChange={(e) => setC({ ...c, tipo: e.target.value as Tipo })}>
           <option value="saida">Saída</option>
           <option value="entrada">Entrada</option>
         </select>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2">
           Cor <input type="color" value={c.cor} onChange={(e) => setC({ ...c, cor: e.target.value })} />
         </label>
       </div>
