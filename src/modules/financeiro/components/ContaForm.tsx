@@ -25,7 +25,7 @@ export function ContaForm({ inicial, onSalvar, onExcluir }: { inicial: Partial<C
         <label className="block">
           <span className="label">Tipo</span>
           <select className="input" value={c.tipo} onChange={(e) => setC({ ...c, tipo: e.target.value as Conta['tipo'] })}>
-            {Object.entries(TIPOS_CONTA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {Object.entries(TIPOS_CONTA).filter(([k]) => k !== 'cartao_credito').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
         <label className="block">

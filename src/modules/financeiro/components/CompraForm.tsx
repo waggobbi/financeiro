@@ -1,0 +1,211 @@
+import { useRef, useState, type FormEvent } from 'react'
+import { Erro } from '../../../components/Erro'
+import { deslocaMes, divideParcelas, hoje, moeda, nomeMes, parseValor } from '../../../lib/format'
+import { excluirLancamento } from '../api'
+import { criarCompra, editarCompra } from '../cartoes'
+import { faturaAberta, faturaDaCompra, fechamentoDa, type Cartao } from '../faturas'
+import type { Categoria, FechamentoAlterado, Lancamento } from '../types'
+
+const inteiro = (s: string, min: number, max: number) => {
+  const n = Number(s)
+  return Number.isInteger(n) && n >= min && n <= max ? n : null
+}
+
+export function CompraForm({
+  cartao,
+  mes,
+  inicial,
+  categorias,
+  alterados,
+  onMudou,
+  onFechar,
+}: {
+  cartao: Cartao
+  /** fatura que está na tela */
+  mes: string
+  inicial?: Lancamento
+  categorias: Categoria[]
+  alterados: FechamentoAlterado[]
+  onMudou: () => void
+  onFechar: () => void
+}) {
+  const h = hoje()
+  const aberta = faturaAberta(cartao, h, alterados)
+  const fecha = fechamentoDa(cartao, mes, alterados)
+  // ao abrir uma fatura futura e lançar nela, a escolha é ela, não a de hoje
+  const padrao = mes > aberta ? mes : null
+  const [descricao, setDescricao] = useState(inicial?.descricao ?? '')
+  const [valor, setValor] = useState(inicial ? String(inicial.valor).replace('.', ',') : '')
+  const [data, setData] = useState(inicial?.data_compra ?? (fecha < h ? fecha : h))
+  const [parcelado, setParcelado] = useState(inicial?.parcelamento_id != null)
+  const [valorEh, setValorEh] = useState<'parcela' | 'total'>('parcela')
+  const [n, setN] = useState('2')
+  const [k, setK] = useState('1')
+  const [catId, setCatId] = useState(inicial?.categoria_id ?? '')
+  const [estorno, setEstorno] = useState(inicial?.tipo === 'entrada')
+  const [obs, setObs] = useState(inicial?.observacao ?? '')
+  // null = segue a data da compra
+  const [faturaManual, setFaturaManual] = useState<string | null>(inicial?.fatura?.slice(0, 7) ?? padrao)
+  const [erro, setErro] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+  const campoDescricao = useRef<HTMLInputElement>(null)
+
+  const editandoParcela = inicial?.parcelamento_id != null
+  const novoParcelado = parcelado && !editandoParcela
+  const v = parseValor(valor)
+  const total = inteiro(n, 2, 360)
+  const primeira = total ? inteiro(k, 1, total) : null
+  const calculada = data ? deslocaMes(data === h ? aberta : faturaDaCompra(cartao, data, alterados), novoParcelado && primeira ? primeira - 1 : 0) : mes
+  const fatura = faturaManual ?? calculada
+  const todas = v > 0 && total ? (valorEh === 'total' ? divideParcelas(v, total) : Array.from({ length: total }, () => v)) : null
+  const lancar = todas && primeira ? todas.slice(primeira - 1) : null
+  const opcoes = new Set([fatura, calculada, mes, ...Array.from({ length: 5 }, (_, i) => deslocaMes(calculada, i - 2))])
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault()
+    const outra = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'outra'
+    if (!descricao.trim()) return setErro('Informe a descrição.')
+    if (!(v > 0)) return setErro('Informe um valor maior que zero.')
+    if (novoParcelado && !total) return setErro('Informe o número de parcelas, de 2 a 360.')
+    if (novoParcelado && !primeira) return setErro('A parcela desta fatura precisa estar entre 1 e o total de parcelas.')
+    if (novoParcelado && todas?.some((p) => p <= 0)) return setErro('O valor é pequeno demais para esse número de parcelas.')
+    setErro(null)
+    setSalvando(true)
+    try {
+      const comum = {
+        tipo: estorno ? ('entrada' as const) : ('saida' as const),
+        descricao: descricao.trim(),
+        categoria_id: catId || null,
+        observacao: obs.trim() || null,
+        data_compra: data,
+        fatura,
+      }
+      if (inicial && !novoParcelado) {
+        await editarCompra(inicial, { ...comum, valor: v })
+      } else {
+        await criarCompra({
+          ...comum,
+          conta_id: cartao.id,
+          valores: novoParcelado ? lancar! : [v],
+          parcelado: novoParcelado ? { total: total!, primeira: primeira!, valorTotal: Math.round(todas!.reduce((a, b) => a + b, 0) * 100) / 100 } : null,
+        })
+        if (inicial) await excluirLancamento(inicial.id) // à vista que virou parcelada
+      }
+      onMudou()
+      if (!outra) return onFechar()
+      setAviso(`${descricao.trim()} lançado na fatura de ${nomeMes(fatura).toLowerCase()}.`)
+      setDescricao('')
+      setValor('')
+      setParcelado(false)
+      setN('2')
+      setK('1')
+      setCatId('')
+      setEstorno(false)
+      setObs('')
+      setFaturaManual(padrao)
+      campoDescricao.current?.focus()
+    } catch (e) {
+      setErro((e as Error).message)
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  return (
+    <form onSubmit={enviar} className="space-y-3">
+      <Erro msg={erro} />
+      {aviso && <p role="status" className="rounded bg-claro px-3 py-2 text-sm font-semibold">{aviso}</p>}
+      <label className="block">
+        <span className="label">Descrição</span>
+        <input ref={campoDescricao} className="input" value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Ex.: Supermercado" autoFocus />
+      </label>
+
+      {!editandoParcela && (
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Forma de pagamento">
+          {([[false, 'À vista'], [true, 'Parcelado']] as [boolean, string][]).map(([p, l]) => (
+            <button
+              type="button"
+              key={l}
+              aria-pressed={parcelado === p}
+              onClick={() => (setParcelado(p), inicial || setFaturaManual(padrao))}
+              className={`btn ${parcelado === p ? 'bg-tinta text-white' : 'bg-nevoa hover:bg-claro'}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block">
+          <span className="label">{novoParcelado ? (valorEh === 'total' ? 'Valor total' : 'Valor da parcela') : 'Valor'} (R$)</span>
+          <input className="input" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" />
+        </label>
+        <label className="block">
+          <span className="label">Data da compra</span>
+          <input className="input" type="date" value={data} onChange={(e) => (setData(e.target.value), inicial || setFaturaManual(null))} required />
+        </label>
+      </div>
+
+      {novoParcelado && (
+        <div className="space-y-3 rounded bg-nevoa p-3">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="label">Total de parcelas</span>
+              <input className="input" type="number" min={2} max={360} value={n} onChange={(e) => setN(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="label">Parcela desta fatura</span>
+              <input className="input" type="number" min={1} max={total ?? 360} value={k} onChange={(e) => setK(e.target.value)} />
+            </label>
+          </div>
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={valorEh === 'total'} onChange={(e) => setValorEh(e.target.checked ? 'total' : 'parcela')} />
+            O valor informado é o total da compra
+          </label>
+          {lancar && (
+            <p className="text-sm">
+              {total}x de {moeda(todas![total! - 1])}, total {moeda(todas!.reduce((a, b) => a + b, 0))}.{' '}
+              {lancar.length === 1
+                ? `Só a última parcela entra, em ${nomeMes(fatura).toLowerCase()}.`
+                : `Parcelas ${primeira} a ${total} entram de ${nomeMes(fatura).toLowerCase()} a ${nomeMes(deslocaMes(fatura, lancar.length - 1)).toLowerCase()}.`}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block">
+          <span className="label">Fatura</span>
+          <select className="input" value={fatura} onChange={(e) => setFaturaManual(e.target.value)}>
+            {[...opcoes].sort().map((m) => <option key={m} value={m}>{nomeMes(m)}</option>)}
+          </select>
+        </label>
+        <label className="block">
+          <span className="label">Categoria</span>
+          <select className="input" value={catId} onChange={(e) => setCatId(e.target.value)}>
+            <option value="">Sem categoria</option>
+            {categorias.filter((c) => c.tipo === 'saida' || c.id === catId).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <label className="block">
+        <span className="label">Observação</span>
+        <input className="input" value={obs} onChange={(e) => setObs(e.target.value)} />
+      </label>
+      <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={estorno} onChange={(e) => setEstorno(e.target.checked)} />
+        É um estorno (diminui a fatura)
+      </label>
+      {editandoParcela && (
+        <p className="text-sm text-suave">Parcela {inicial!.parcela_num}. Valor e fatura mudam só nesta parcela; descrição, data, categoria e observação mudam em todas.</p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2 pt-2">
+        {!inicial && <button className="btn-ghost" value="outra" disabled={salvando}>Salvar e lançar outra</button>}
+        <button className="btn-primary" value="fechar" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
+      </div>
+    </form>
+  )
+}

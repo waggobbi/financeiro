@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { Erro } from '../../../components/Erro'
 import { Icone } from '../../../components/Icone'
 import { Modal } from '../../../components/Modal'
 import { dataBR, hoje, moeda } from '../../../lib/format'
 import { excluirLancamento, marcarPago } from '../api'
+import { linkFatura } from '../faturas'
 import type { Categoria, Conta, Lancamento } from '../types'
 import { LancamentoForm } from './LancamentoForm'
 
@@ -47,6 +49,7 @@ export function ListaLancamentos({
           const conta = l.conta_id ? contaMap[l.conta_id] : null
           const pendente = !l.data_pagamento
           const atrasado = pendente && l.data_vencimento < h
+          if (l.fatura) return <LinhaCartao key={l.id} l={l} atrasado={atrasado} cat={cat} conta={conta} />
           return (
             <div key={l.id} className="flex items-center gap-2 py-2 sm:gap-3">
               <button
@@ -93,5 +96,31 @@ export function ListaLancamentos({
         </Modal>
       )}
     </>
+  )
+}
+
+/** Compra ou fatura de cartão: paga-se e edita-se na tela Cartões. */
+function LinhaCartao({ l, atrasado, cat, conta }: { l: Lancamento; atrasado: boolean; cat: Categoria | null; conta: Conta | null }) {
+  return (
+    <Link to={linkFatura(l)} className="flex min-h-15 items-center gap-2 py-2 hover:bg-nevoa sm:gap-3">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded bg-claro text-cobalto"><Icone nome="cartao" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[17px] font-semibold">{l.descricao}</span>
+        <span className="flex flex-wrap gap-x-3 text-sm text-suave">
+          {l.data_pagamento ? (
+            <span className="font-semibold text-cobalto">Pago {dataBR(l.data_pagamento)}</span>
+          ) : (
+            <span className={atrasado ? 'font-bold text-alerta' : ''}>{atrasado ? 'Venceu' : 'Vence'} {dataBR(l.data_vencimento)}</span>
+          )}
+          {l.parcela_num != null && <span>parcela {l.parcela_num}</span>}
+          {cat && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: cat.cor }} />{cat.nome}</span>}
+          {conta && l.data_compra && <span>{conta.nome}</span>}
+        </span>
+      </span>
+      <span className={`whitespace-nowrap text-right text-[17px] font-bold tabular-nums ${l.tipo === 'entrada' ? 'text-cobalto' : ''}`}>
+        {l.tipo === 'entrada' ? '+' : '−'} {moeda(l.valor)}
+      </span>
+      <span className="flex w-11 shrink-0 justify-center text-cobalto"><Icone nome="proximo" /></span>
+    </Link>
   )
 }

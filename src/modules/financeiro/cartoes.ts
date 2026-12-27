@@ -1,5 +1,6 @@
-import { deslocaMes } from '../../lib/format'
+import { deslocaMes, hoje } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
+import { faturaAberta, faturaDaCompra, type Cartao } from './faturas'
 import type { FechamentoAlterado, Lancamento, Tipo } from './types'
 
 function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
@@ -11,12 +12,12 @@ export async function listarFechamentos(): Promise<FechamentoAlterado[]> {
   return ok(await supabase.from('fin_faturas').select('conta_id, fatura, data_fechamento'))
 }
 
-/** Compras de um cartão. O Supabase devolve no máximo 1000 linhas por vez, então busca em páginas. */
-export async function listarComprasCartao(contaId: string): Promise<Lancamento[]> {
+/** Compras de todos os cartões. O Supabase devolve no máximo 1000 linhas por vez, então busca em páginas. */
+export async function listarComprasCartao(): Promise<Lancamento[]> {
   const todas: Lancamento[] = []
   for (let i = 0; ; i += 1000) {
     const d = ok(
-      await supabase.from('fin_lancamentos').select('*').eq('conta_id', contaId).order('data_compra').order('created_at').order('id').range(i, i + 999),
+      await supabase.from('fin_lancamentos').select('*').not('fatura', 'is', null).order('data_compra').order('created_at').order('id').range(i, i + 999),
     ) as Lancamento[]
     todas.push(...d.map((l) => ({ ...l, valor: Number(l.valor) })))
     if (d.length < 1000) return todas
@@ -105,4 +106,23 @@ export async function desfazerPagamento(contaId: string, mes: string) {
 /** Muda o fechamento de uma fatura; data nula volta à data normal do cartão. */
 export async function mudarFechamento(contaId: string, mes: string, data: string | null) {
   ok(await supabase.rpc('fin_mudar_fechamento', { p_conta: contaId, p_fatura: `${mes}-01`, p_data: data }))
+}
+
+/** Fatura em que entra uma compra, já contando fechamentos alterados. */
+export async function faturaPara(c: Cartao, data: string) {
+  const alterados = await listarFechamentos()
+  return data === hoje() ? faturaAberta(c, data, alterados) : faturaDaCompra(c, data, alterados)
+}
+
+/** Edita uma compra. Em compra parcelada, descrição, categoria e observação valem para todas as parcelas. */
+export async function editarCompra(
+  l: Lancamento,
+  m: Pick<Lancamento, 'tipo' | 'descricao' | 'categoria_id' | 'observacao' | 'valor'> & { data_compra: string; fatura: string },
+) {
+  ok(await supabase.from('fin_lancamentos').update({ ...m, fatura: `${m.fatura}-01` }).eq('id', l.id))
+  if (l.parcelamento_id) {
+    const { descricao, categoria_id, observacao, data_compra } = m
+    ok(await supabase.from('fin_lancamentos').update({ descricao, categoria_id, observacao, data_compra }).eq('parcelamento_id', l.parcelamento_id))
+    ok(await supabase.from('fin_parcelamentos').update({ descricao, categoria_id, data_primeira: data_compra }).eq('id', l.parcelamento_id))
+  }
 }

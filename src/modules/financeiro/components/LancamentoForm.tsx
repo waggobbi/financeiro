@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
 import { divideParcelas, hoje, moeda, parseValor } from '../../../lib/format'
-import { criarParcelamento, salvarLancamento } from '../api'
+import { criarParcelamento, excluirLancamento, salvarLancamento } from '../api'
+import { criarCompra, faturaPara } from '../cartoes'
+import { cartaoConfigurado, ehCartao } from '../faturas'
 import type { Categoria, Conta, Lancamento, Tipo } from '../types'
 
 type Repetir = 'nao' | 'parcelado' | 'recorrente'
@@ -30,7 +32,7 @@ export function LancamentoForm({
   const [venc, setVenc] = useState(inicial?.data_vencimento ?? dataInicial ?? hoje())
   const [pago, setPago] = useState(inicial ? inicial.data_pagamento != null : false)
   const [dataPag, setDataPag] = useState(inicial?.data_pagamento ?? hoje())
-  const [contaId, setContaId] = useState(inicial?.conta_id ?? contas.find((c) => c.ativo)?.id ?? '')
+  const [contaId, setContaId] = useState(inicial?.conta_id ?? contas.find((c) => c.ativo && !ehCartao(c))?.id ?? '')
   const [catId, setCatId] = useState(inicial?.categoria_id ?? '')
   const [obs, setObs] = useState(inicial?.observacao ?? '')
   const [repetir, setRepetir] = useState<Repetir>(repetirInicial)
@@ -38,6 +40,8 @@ export function LancamentoForm({
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
 
+  const conta = contas.find((c) => c.id === contaId)
+  const noCartao = conta != null && ehCartao(conta)
   const cats = categorias.filter((c) => c.tipo === tipo)
   const v = parseValor(valor)
   const parcelas = Math.max(1, Math.min(360, Number(n) || 1))
@@ -46,6 +50,7 @@ export function LancamentoForm({
     e.preventDefault()
     if (!descricao.trim()) return setErro('Informe uma descrição.')
     if (!(v > 0)) return setErro('Informe um valor maior que zero.')
+    if (noCartao && !cartaoConfigurado(conta)) return setErro(`Informe o fechamento e o vencimento do ${conta.nome} em Cartões antes de lançar.`)
     setSalvando(true)
     setErro(null)
     try {
@@ -55,7 +60,18 @@ export function LancamentoForm({
         conta_id: contaId || null,
         categoria_id: catId || null,
       }
-      if (!editando && repetir !== 'nao') {
+      if (noCartao && cartaoConfigurado(conta) && repetir !== 'recorrente') {
+        await criarCompra({
+          ...comum,
+          conta_id: conta.id,
+          observacao: obs || null,
+          data_compra: venc,
+          fatura: await faturaPara(conta, venc),
+          valores: repetir === 'parcelado' ? divideParcelas(v, parcelas) : [v],
+          parcelado: repetir === 'parcelado' ? { total: parcelas, primeira: 1, valorTotal: v } : null,
+        })
+        if (inicial) await excluirLancamento(inicial.id)
+      } else if (!editando && repetir !== 'nao') {
         await criarParcelamento({
           ...comum,
           modo: repetir,
@@ -109,7 +125,7 @@ export function LancamentoForm({
           <input className="input" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" />
         </label>
         <label className="block">
-          <span className="label">{repetir === 'nao' ? 'Vencimento' : '1º vencimento'}</span>
+          <span className="label">{noCartao ? 'Data da compra' : repetir === 'nao' ? 'Vencimento' : '1º vencimento'}</span>
           <input className="input" type="date" value={venc} onChange={(e) => setVenc(e.target.value)} required />
         </label>
       </div>
@@ -158,7 +174,8 @@ export function LancamentoForm({
         </label>
       </div>
 
-      {(editando || repetir === 'nao') && (
+      {noCartao && <p className="text-sm text-suave">Entra na fatura do cartão conforme a data da compra.</p>}
+      {!noCartao && (editando || repetir === 'nao') && (
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={pago} onChange={(e) => setPago(e.target.checked)} className="h-5 w-5 accent-cobalto" />
