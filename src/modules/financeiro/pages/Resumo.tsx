@@ -8,6 +8,7 @@ import { listarLancamentos, listarParcelamentos, listarSaldos, listarTodasParcel
 import { useCofrinhos } from '../cofrinhoApi'
 import { guardadoNoMes } from '../cofrinho'
 import { limparSoltos } from '../comprovantes'
+import { AvisoConferir } from '../components/AvisoConferir'
 import { BarraParcelas } from '../components/BarraParcelas'
 import { Calendario } from '../components/Calendario'
 import { MovCofrinhoForm } from '../components/CofrinhoForms'
@@ -103,6 +104,7 @@ export function ResumoFinanceiro() {
       </Topo>
       <Corpo>
         <Erro msg={erroAcao} />
+        <AvisoConferir className="mb-6" />
         {comecando ? (
           <div className="grid grid-cols-[minmax(0,1fr)] gap-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
             <PrimeirosPassos

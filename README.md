@@ -31,6 +31,13 @@ Como é feito:
    ```
    O resto (chave do [Resend](https://resend.com), remetente, avisos e horário) se configura no hub, em **E-mails**.
 
+8. **Gastos pelo iPhone** (opcional): publique a função `gastos`.
+   ```bash
+   npx supabase functions deploy gastos --no-verify-jwt   # confere a chave do atalho ou o login
+   ```
+   Cada pessoa cria a própria chave e vê o passo a passo em **Para conferir → Atalhos do iPhone**. É lá também que quem
+   administra cola a chave da [API do Claude](https://platform.claude.com), que lê os comprovantes. Sem ela, o resto funciona.
+
 ### 2. GitHub
 1. **Settings → Secrets and variables → Actions → Variables**: crie
    `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` com os valores acima.
@@ -60,6 +67,8 @@ use a URL e a publishable key que ele mostra.
 - Os comprovantes ficam num bucket privado, numa pasta por usuário; o site abre cada um com um link que vale 10 minutos.
 - A chave do Resend fica cifrada no Vault do Supabase. O site grava, mas não consegue ler.
   Só quem administra o hub troca a chave e o remetente; cada pessoa tem os próprios avisos.
+- O atalho do iPhone usa uma chave própria, que só envia gastos para conferir e pode ser cancelada. O banco guarda só o resumo dela.
+- A chave da API do Claude também fica no Vault, com um limite de leituras por mês definido no hub.
 - Cadastro aberto deve ficar desligado no Supabase.
 - `npm run teste:privacidade` cria dois usuários no Supabase local e confere que um não lê, muda nem usa nada do outro.
   Roda sozinho nos pull requests que mexem no banco. Tabela nova precisa entrar nele, senão ele falha.
@@ -88,6 +97,11 @@ Cartão compartilhado (`0012`): o dono tem o cartão normal e a outra pessoa tem
 `fin_contas.nos_cartao_id`. A compra fica em `fin_lancamentos` de quem lançou, com `nos_de_quem` (`metade`, `eu`, `outro`
 ou vazio, que é privado). Gatilhos do banco mantêm a linha em `nos_gastos` e uma cópia protegida (`nos_espelho`) no
 financeiro da outra pessoa. Na fatura do dono o valor cheio é `valor_compra`, e `valor` é só a parte dele.
+
+### Gastos pelo iPhone
+A função `gastos` recebe o aviso do Apple Pay, um comprovante ou um texto e grava em `fin_recebidos` (`0014`), a lista
+**Para conferir**. Nada vira lançamento sozinho: a pessoa confirma, e a tela avisa quando o gasto parece repetido.
+O texto da imagem é tratado como dado, nunca como instrução para a IA.
 
 ## Como adicionar um módulo
 1. Crie `src/modules/<nome>/index.tsx` exportando um `HubModule` (nome, páginas, bloco da página Início e rotas).

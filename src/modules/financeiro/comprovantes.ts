@@ -5,7 +5,7 @@ import { excluirLancamento, useCarregar } from './api'
 
 export type Comprovante = { id: string; nome: string; caminho: string }
 
-const BALDE = 'comprovantes'
+export const BALDE = 'comprovantes'
 const MAX = 10 * 1024 * 1024
 /** Foto maior que isto é reduzida: o plano grátis do Supabase guarda 1 GB. */
 const LADO = 2000
@@ -16,7 +16,7 @@ function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
 }
 
 /** Reduz a foto e a converte para JPEG. PDF passa direto. */
-async function preparar(arquivo: File): Promise<Blob> {
+export async function preparar(arquivo: File): Promise<Blob> {
   if (arquivo.type === 'application/pdf') {
     if (arquivo.size > MAX) throw new Error(`"${arquivo.name}" passa de 10 MB.`)
     return arquivo
@@ -58,7 +58,7 @@ async function apagar(cs: Pick<Comprovante, 'id' | 'caminho'>[]) {
 }
 
 /** Endereço temporário para abrir o arquivo; vale por 10 minutos. */
-async function endereco(c: Comprovante): Promise<string> {
+export async function endereco(c: Pick<Comprovante, 'caminho'>): Promise<string> {
   return ok(await supabase.storage.from(BALDE).createSignedUrl(c.caminho, 600)).signedUrl
 }
 

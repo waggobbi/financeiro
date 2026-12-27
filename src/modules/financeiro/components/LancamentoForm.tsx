@@ -2,18 +2,15 @@ import { useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
 import { useGrupo } from '../../../lib/grupo'
 import { CampoDeQuem } from '../../nos/components/Campos'
-import { salvarGasto } from '../../nos/nos'
 import { divideParcelas, hoje, moeda, parseValor } from '../../../lib/format'
-import { criarParcelamento, excluirLancamento, salvarLancamento } from '../api'
-import { criarAssinatura, criarCompra, faturaPara, repartir } from '../cartoes'
+import { excluirLancamento, salvarLancamento } from '../api'
 import { trocarLancamento, useComprovantes } from '../comprovantes'
 import { cartaoConfigurado, ehCartao } from '../faturas'
+import { lancar, type Repetir } from '../lancar'
 import type { Categoria, Conta, Lancamento, Tipo, DeQuem } from '../types'
 import { CampoComprovantes } from './CampoComprovantes'
 import { CampoEtiquetas } from './CampoEtiquetas'
 import { Divisao } from './Divisao'
-
-type Repetir = 'nao' | 'parcelado' | 'recorrente'
 
 export function LancamentoForm({
   inicial,
@@ -30,26 +27,27 @@ export function LancamentoForm({
   repetirInicial?: Repetir
   dataInicial?: string
   /** preenche um lançamento novo; quem lança pode mudar tudo */
-  sugestao?: { descricao: string; categoria_id?: string; pago?: boolean; compartilhado?: boolean }
+  sugestao?: { descricao: string; valor?: number | null; categoria_id?: string; conta_id?: string; parcelas?: number | null; pago?: boolean; compartilhado?: boolean; observacao?: string | null }
   contas: Conta[]
   categorias: Categoria[]
-  onSalvo: () => void
+  /** id do lançamento salvo; nulo = o gasto é todo do outro. A conta é a que ficou escolhida. */
+  onSalvo: (id: string | null, contaId: string | null) => void
 }) {
   const editando = Boolean(inicial)
   const [tipo, setTipo] = useState<Tipo>(inicial?.tipo ?? tipoInicial)
   const [descricao, setDescricao] = useState(inicial?.descricao ?? sugestao?.descricao ?? '')
-  const [valor, setValor] = useState(inicial ? String(inicial.valor).replace('.', ',') : '')
+  const [valor, setValor] = useState(inicial ? String(inicial.valor).replace('.', ',') : (sugestao?.valor?.toFixed(2).replace('.', ',') ?? ''))
   const [venc, setVenc] = useState(inicial?.data_vencimento ?? dataInicial ?? hoje())
   const [pago, setPago] = useState(inicial ? inicial.data_pagamento != null : (sugestao?.pago ?? false))
-  const [dataPag, setDataPag] = useState(inicial?.data_pagamento ?? hoje())
-  const [contaId, setContaId] = useState(inicial?.conta_id ?? contas.find((c) => c.ativo && !ehCartao(c))?.id ?? '')
+  const [dataPag, setDataPag] = useState(inicial?.data_pagamento ?? (sugestao?.pago ? dataInicial : null) ?? hoje())
+  const [contaId, setContaId] = useState(inicial?.conta_id ?? sugestao?.conta_id ?? contas.find((c) => c.ativo && !ehCartao(c))?.id ?? '')
   const [catId, setCatId] = useState(inicial?.categoria_id ?? sugestao?.categoria_id ?? '')
-  const [obs, setObs] = useState(inicial?.observacao ?? '')
+  const [obs, setObs] = useState(inicial?.observacao ?? sugestao?.observacao ?? '')
   const [etiquetas, setEtiquetas] = useState(inicial?.etiquetas ?? [])
   const comp = useComprovantes(inicial?.id)
-  const [repetir, setRepetir] = useState<Repetir>(repetirInicial)
-  const [n, setN] = useState('12')
-  const [divididaMarcada, setDividida] = useState(false)
+  const [repetir, setRepetir] = useState<Repetir>(sugestao?.parcelas ? 'parcelado' : repetirInicial)
+  const [n, setN] = useState(String(sugestao?.parcelas ?? 12))
+  const [divididaMarcada, setDividida] = useState(sugestao?.compartilhado ?? false)
   const grupo = useGrupo().dados?.grupo
   const [compartilhado, setCompartilhado] = useState(sugestao?.compartilhado ?? false)
   const [quem, setQuem] = useState<DeQuem>('metade')
@@ -67,7 +65,6 @@ export function LancamentoForm({
   const cats = categorias.filter((c) => c.tipo === tipo)
   const v = parseValor(valor)
   const dividida = divididaMarcada && noCartao && conta.de_terceiro && !dosDois
-  const minha = repartir(v, dosDois && noCartao ? quem : dividida ? 'metade' : 'eu')
   const parcelas = Math.max(1, Math.min(360, Number(n) || 1))
 
   async function enviar(e: FormEvent) {
@@ -84,63 +81,27 @@ export function LancamentoForm({
       const comum = {
         tipo,
         descricao: descricao.trim(),
-        conta_id: contaId || null,
+        conta_id: conta?.id ?? null,
         categoria_id: catId || null,
         etiquetas,
       }
       if (id) {
         // já salvou antes e só o envio do comprovante falhou
-      } else if (dosDois && !noCartao) {
-        id = await salvarGasto(null, { ...comum, valor: v, data_vencimento: venc, data_pagamento: pago ? dataPag : null, deQuem: quem, observacao: obs || null })
-        if (inicial) await (id ? trocarLancamento(inicial.id, id) : excluirLancamento(inicial.id))
-      } else if (assinatura) {
-        id = await criarAssinatura({
-          conta_id: conta.id,
-          descricao: comum.descricao,
-          valor: v,
-          dividida: minha.valor_compra != null && minha.valor > 0,
-          nos_de_quem: dosDois ? quem : null,
-          categoria_id: comum.categoria_id,
-          observacao: obs || null,
-          etiquetas,
-          data_inicio: venc,
-        })
-        if (inicial) await trocarLancamento(inicial.id, id)
-      } else if (noCartao && cartaoConfigurado(conta)) {
-        id = await criarCompra({
-          ...comum,
-          conta_id: conta.id,
-          observacao: obs || null,
-          data_compra: venc,
-          nos_de_quem: dosDois ? quem : null,
-          fatura: await faturaPara(conta, venc),
-          valores: repetir === 'parcelado' ? divideParcelas(minha.valor, parcelas) : [minha.valor],
-          valoresCompra: minha.valor_compra != null ? (repetir === 'parcelado' ? divideParcelas(v, parcelas) : [v]) : null,
-          parcelado: repetir === 'parcelado' ? { total: parcelas, primeira: 1, valorTotal: minha.valor || v } : null,
-        })
-        if (inicial) await trocarLancamento(inicial.id, id)
-      } else if (!editando && repetir !== 'nao') {
-        id = await criarParcelamento({
-          ...comum,
-          modo: repetir,
-          valor_total: repetir === 'parcelado' ? v : v * parcelas,
-          valor_parcela: repetir === 'recorrente' ? v : undefined,
-          num_parcelas: parcelas,
-          data_primeira: venc,
-          observacao: obs || null,
-        })
-      } else {
+      } else if (inicial && !dosDois && !noCartao) {
         id = await salvarLancamento({
           ...comum,
-          id: inicial?.id,
+          id: inicial.id,
           valor: v,
           data_vencimento: venc,
           data_pagamento: pago ? dataPag : null,
           observacao: obs || null,
         })
+      } else {
+        id = await lancar({ ...comum, conta, valor: v, data: venc, pagoEm: pago ? dataPag : null, observacao: obs || null, repetir, vezes: parcelas, dosDois: dosDois ? quem : null, dividida })
+        if (inicial) await (id ? trocarLancamento(inicial.id, id) : excluirLancamento(inicial.id))
       }
       if (id) await comp.enviar(id)
-      onSalvo()
+      onSalvo(id, conta?.id ?? null)
     } catch (e) {
       setErro((e as Error).message)
     } finally {

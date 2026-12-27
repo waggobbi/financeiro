@@ -4,9 +4,11 @@ import { NovoLancamento } from './components/NovoLancamento'
 import { APagar } from './pages/APagar'
 import { Cartoes } from './pages/Cartoes'
 import { Cofrinhos } from './pages/Cofrinhos'
+import { Conferir } from './pages/Conferir'
 import { Contas } from './pages/Contas'
 import { Emails } from './pages/Emails'
 import { Etiquetas } from './pages/Etiquetas'
+import { Iphone } from './pages/Iphone'
 import { Lancamentos } from './pages/Lancamentos'
 import { Parcelamentos } from './pages/Parcelamentos'
 import { ResumoFinanceiro } from './pages/Resumo'
@@ -17,6 +19,7 @@ export const financeiro: HubModule = {
   path: '/financeiro',
   menu: [
     { to: '/financeiro', label: 'Resumo' },
+    { to: '/financeiro/conferir', label: 'Para conferir' },
     { to: '/financeiro/lancamentos', label: 'Lançamentos' },
     { to: '/financeiro/cartoes', label: 'Cartões' },
     { to: '/financeiro/cofrinho', label: 'Cofrinho' },
@@ -30,6 +33,8 @@ export const financeiro: HubModule = {
   Bloco: BlocoFinanceiro,
   rotas: [
     { path: 'financeiro', element: <ResumoFinanceiro /> },
+    { path: 'financeiro/conferir', element: <Conferir /> },
+    { path: 'financeiro/iphone', element: <Iphone /> },
     { path: 'financeiro/lancamentos', element: <Lancamentos /> },
     { path: 'financeiro/cartoes', element: <Cartoes /> },
     { path: 'financeiro/cofrinho', element: <Cofrinhos /> },

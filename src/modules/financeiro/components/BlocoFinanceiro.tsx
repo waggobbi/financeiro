@@ -4,6 +4,7 @@ import { IconeModulo } from '../../../components/IconeModulo'
 import { dataBR, hoje, limitesMes, mesAtual, moeda } from '../../../lib/format'
 import { listarContas, listarLancamentos, useCarregar } from '../api'
 import { agruparFaturas } from '../faturas'
+import { AvisoConferir } from './AvisoConferir'
 
 /** O financeiro na página Início: o que falta pagar neste mês. */
 export function BlocoFinanceiro() {
@@ -18,6 +19,7 @@ export function BlocoFinanceiro() {
     <section className="cartao flex flex-col p-5 sm:p-6">
       <h2 className="flex items-center gap-3.5 text-2xl font-extrabold tracking-tight"><IconeModulo id="financeiro" />Financeiro</h2>
       <Erro msg={erro} />
+      <AvisoConferir className="mt-4" />
       {dados && (
         <>
           <p className="mt-3 font-semibold">Falta pagar até {dataBR(fim).slice(0, 5)}</p>
