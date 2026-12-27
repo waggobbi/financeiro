@@ -33,6 +33,14 @@ export function faturaDaCompra(c: Cartao, data: string, alterados: FechamentoAlt
   return mes
 }
 
+/**
+ * Compra antiga lançada só pelo número da parcela. O banco exige uma data, então cada parcela guarda
+ * o vencimento da fatura, que cai depois do fechamento: assim ela é reconhecida aqui e não muda de
+ * fatura quando o fechamento é antecipado.
+ */
+export const semDataDeCompra = (l: Lancamento, c: Cartao, alterados: FechamentoAlterado[]) =>
+  l.parcela_num != null && l.fatura != null && l.data_compra! > fechamentoDa(c, l.fatura.slice(0, 7), alterados)
+
 export const comSinal = (l: Lancamento) => (l.tipo === 'saida' ? l.valor : -l.valor)
 export const somaFatura = (ls: Lancamento[]) => Math.round(ls.reduce((a, l) => a + comSinal(l), 0) * 100) / 100
 
