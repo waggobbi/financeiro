@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
+import { compras } from './compras'
 import { financeiro } from './financeiro'
 import { nos } from './nos'
 
@@ -14,14 +15,14 @@ export type HubModule = {
   nome: string
   /** caminho base, ex.: "/financeiro" */
   path: string
-  /** links do módulo no cabeçalho */
+  /** páginas do módulo, na segunda linha do cabeçalho; com uma página só, a linha não aparece */
   menu: { to: string; label: string }[]
   /** botão principal do cabeçalho; o componente é montado quando ele é clicado */
   acao?: { label: string; Componente: ComponentType<{ onFechar: () => void }> }
+  /** resumo do módulo na página Início */
+  Bloco: ComponentType
   rotas: RouteObject[]
 }
 
-/** O primeiro módulo é a página inicial do hub. */
-export const modulos: HubModule[] = [financeiro, nos]
-
-export const emBreve: Pick<HubModule, 'id' | 'nome'>[] = [{ id: 'compras', nome: 'Listas de compras' }]
+/** Na ordem em que aparecem no menu e na página Início. */
+export const modulos: HubModule[] = [financeiro, nos, compras]

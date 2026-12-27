@@ -20,6 +20,7 @@ export function LancamentoForm({
   tipoInicial = 'saida',
   repetirInicial = 'nao',
   dataInicial,
+  sugestao,
   contas,
   categorias,
   onSalvo,
@@ -28,19 +29,21 @@ export function LancamentoForm({
   tipoInicial?: Tipo
   repetirInicial?: Repetir
   dataInicial?: string
+  /** preenche um lançamento novo; quem lança pode mudar tudo */
+  sugestao?: { descricao: string; categoria_id?: string; pago?: boolean; compartilhado?: boolean }
   contas: Conta[]
   categorias: Categoria[]
   onSalvo: () => void
 }) {
   const editando = Boolean(inicial)
   const [tipo, setTipo] = useState<Tipo>(inicial?.tipo ?? tipoInicial)
-  const [descricao, setDescricao] = useState(inicial?.descricao ?? '')
+  const [descricao, setDescricao] = useState(inicial?.descricao ?? sugestao?.descricao ?? '')
   const [valor, setValor] = useState(inicial ? String(inicial.valor).replace('.', ',') : '')
   const [venc, setVenc] = useState(inicial?.data_vencimento ?? dataInicial ?? hoje())
-  const [pago, setPago] = useState(inicial ? inicial.data_pagamento != null : false)
+  const [pago, setPago] = useState(inicial ? inicial.data_pagamento != null : (sugestao?.pago ?? false))
   const [dataPag, setDataPag] = useState(inicial?.data_pagamento ?? hoje())
   const [contaId, setContaId] = useState(inicial?.conta_id ?? contas.find((c) => c.ativo && !ehCartao(c))?.id ?? '')
-  const [catId, setCatId] = useState(inicial?.categoria_id ?? '')
+  const [catId, setCatId] = useState(inicial?.categoria_id ?? sugestao?.categoria_id ?? '')
   const [obs, setObs] = useState(inicial?.observacao ?? '')
   const [etiquetas, setEtiquetas] = useState(inicial?.etiquetas ?? [])
   const comp = useComprovantes(inicial?.id)
@@ -48,7 +51,7 @@ export function LancamentoForm({
   const [n, setN] = useState('12')
   const [divididaMarcada, setDividida] = useState(false)
   const grupo = useGrupo().dados?.grupo
-  const [compartilhado, setCompartilhado] = useState(false)
+  const [compartilhado, setCompartilhado] = useState(sugestao?.compartilhado ?? false)
   const [quem, setQuem] = useState<DeQuem>('metade')
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)

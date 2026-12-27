@@ -1,8 +1,11 @@
 # Hub Pessoal
 
-Site pessoal com login para organizar a vida. Primeiro módulo: **Financeiro**
-(contas e cartões, entradas e saídas, contas a pagar/receber, parcelamentos, contas mensais, transferências, etiquetas, comprovantes,
-cofrinho que rende CDI e avisos por e-mail).
+Site com login para organizar a vida e a casa. Cada área fica em uma aba do menu, e a página Início resume todas.
+
+- **Financeiro** (contas e cartões, entradas e saídas, contas a pagar/receber, parcelamentos, contas mensais, transferências, etiquetas, comprovantes, cofrinho que rende CDI e avisos por e-mail)
+- **Compras** (listas para marcar no mercado, compartilhadas em tempo real entre duas contas ligadas)
+
+Como é feito:
 
 - **Front-end:** React + Vite + TypeScript + Tailwind, site estático no GitHub Pages
 - **Login e banco:** Supabase (Auth com e-mail e senha + Postgres com Row Level Security)
@@ -52,6 +55,7 @@ use a URL e a publishable key que ele mostra.
 ## Segurança
 - A publishable key é pública por design; quem protege os dados são as políticas RLS:
   cada tabela `fin_*` só deixa o dono (`auth.uid() = user_id`) ler e gravar.
+- Uma lista de compras é só de quem criou ou, se marcada, das duas contas ligadas. Só quem criou renomeia ou apaga.
 - Um gatilho impede apontar um lançamento para conta/categoria de outro usuário.
 - Os comprovantes ficam num bucket privado, numa pasta por usuário; o site abre cada um com um link que vale 10 minutos.
 - A chave do Resend fica cifrada no Vault do Supabase. O site grava, mas não consegue ler.
@@ -78,7 +82,7 @@ As tabelas `fin_*` continuam só do dono. O módulo Nós (`0011`) guarda o que �
 gravação passa por funções do banco. Cada gasto gera um lançamento com a parte de cada pessoa e, para quem pagou, uma
 transferência com o que adiantou. Rode `npm run teste:privacidade` depois de mexer em qualquer tabela.
 
-## Como adicionar um módulo (ex.: listas de compras)
-1. Crie `src/modules/<nome>/index.tsx` exportando um `HubModule` (nome, ícone, menu e rotas).
+## Como adicionar um módulo
+1. Crie `src/modules/<nome>/index.tsx` exportando um `HubModule` (nome, páginas, bloco da página Início e rotas).
 2. Registre em `src/modules/registry.ts`.
 3. Crie uma migração `supabase/migrations/000N_<nome>.sql` com prefixo próprio nas tabelas e RLS igual à do financeiro.
