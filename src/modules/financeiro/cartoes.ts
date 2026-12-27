@@ -1,7 +1,8 @@
 import { deslocaMes, hoje, metade } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
+import { gerarRecorrentes } from './api'
 import { faturaAberta, faturaDaCompra, type Cartao } from './faturas'
-import type { FechamentoAlterado, Lancamento, PagamentoCartao, Tipo } from './types'
+import type { Assinatura, FechamentoAlterado, Lancamento, PagamentoCartao, Tipo } from './types'
 
 function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -14,6 +15,7 @@ export async function listarFechamentos(): Promise<FechamentoAlterado[]> {
 
 /** Compras de todos os cartões. O Supabase devolve no máximo 1000 linhas por vez, então busca em páginas. */
 export async function listarComprasCartao(): Promise<Lancamento[]> {
+  await gerarRecorrentes()
   const todas: Lancamento[] = []
   for (let i = 0; ; i += 1000) {
     const d = ok(
@@ -150,6 +152,38 @@ async function dividirParcelas(parcelamentoId: string, dividida: boolean) {
 /** Marca ou desmarca a compra como conferida com a fatura do banco. */
 export async function marcarConferida(id: string, conferido: boolean) {
   ok(await supabase.from('fin_lancamentos').update({ conferido }).eq('id', id))
+}
+
+/** Compras recorrentes em vigor. */
+export async function listarAssinaturas(): Promise<Assinatura[]> {
+  const d = ok(await supabase.from('fin_assinaturas').select('*').is('cancelada_em', null).order('dia').order('descricao')) as Assinatura[]
+  return d.map((a) => ({ ...a, valor: Number(a.valor) }))
+}
+
+/** O banco lança as cobranças assim que a compra recorrente é criada. */
+export async function criarAssinatura(a: Omit<Assinatura, 'id' | 'dia'>) {
+  ok(await supabase.from('fin_assinaturas').insert({ ...a, dia: Number(a.data_inicio.slice(8)) }))
+}
+
+/** Muda a compra recorrente e as cobranças a partir da data; as anteriores ficam como estão. */
+export async function mudarAssinatura(id: string, desde: string, a: Pick<Assinatura, 'descricao' | 'valor' | 'dividida' | 'categoria_id' | 'observacao' | 'dia'>) {
+  ok(
+    await supabase.rpc('fin_mudar_assinatura', {
+      p_id: id,
+      p_desde: desde,
+      p_descricao: a.descricao,
+      p_valor: a.valor,
+      p_dividida: a.dividida,
+      p_categoria: a.categoria_id,
+      p_observacao: a.observacao,
+      p_dia: a.dia,
+    }),
+  )
+}
+
+/** Apaga as cobranças a partir da data e para de lançar. */
+export async function cancelarAssinatura(id: string, desde: string) {
+  ok(await supabase.rpc('fin_cancelar_assinatura', { p_id: id, p_desde: desde }))
 }
 
 export async function listarPagamentos(): Promise<PagamentoCartao[]> {

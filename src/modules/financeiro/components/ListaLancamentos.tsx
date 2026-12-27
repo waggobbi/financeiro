@@ -113,6 +113,7 @@ function LinhaCartao({ l, atrasado, cat, conta }: { l: Lancamento; atrasado: boo
             <span className={atrasado ? 'font-bold text-alerta' : ''}>{atrasado ? 'Venceu' : 'Vence'} {dataBR(l.data_vencimento)}</span>
           )}
           {l.parcela_num != null && <span>parcela {l.parcela_num}</span>}
+          {l.assinatura_id && <span>todo mês</span>}
           {cat && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: cat.cor }} />{cat.nome}</span>}
           {conta && l.data_compra && <span>{conta.nome}</span>}
           {!l.data_pagamento && l.valor_pago > 0 && <span className="font-semibold text-cobalto">já pagou {moeda(l.valor_pago)}</span>}

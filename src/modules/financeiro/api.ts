@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { divideParcelas, somaMeses } from '../../lib/format'
+import { divideParcelas, hoje, somaMeses } from '../../lib/format'
 import type { Categoria, Conta, Lancamento, Parcelamento, Tipo } from './types'
 
 const num = <T extends Record<string, unknown>>(r: T, campos: (keyof T)[]): T => {
@@ -62,7 +62,23 @@ export async function excluirCategoria(id: string) {
 
 export type FiltroLanc = { de?: string; ate?: string; pendentes?: boolean; tipo?: Tipo; parcelamentoId?: string }
 
+let geradas: string | null = null
+/**
+ * Completa os meses que faltam das compras recorrentes, uma vez por dia. O banco lança 12 meses
+ * à frente, então uma falha aqui não atrapalha a tela: tenta de novo na próxima carga.
+ */
+export async function gerarRecorrentes() {
+  if (geradas === hoje()) return
+  geradas = hoje()
+  const { error } = await supabase.rpc('fin_gerar_assinaturas')
+  if (error) {
+    geradas = null
+    console.error('Compras recorrentes:', error.message)
+  }
+}
+
 export async function listarLancamentos(f: FiltroLanc = {}): Promise<Lancamento[]> {
+  await gerarRecorrentes()
   let q = supabase.from('fin_lancamentos').select('*')
   if (f.de) q = q.gte('data_vencimento', f.de)
   if (f.ate) q = q.lte('data_vencimento', f.ate)
