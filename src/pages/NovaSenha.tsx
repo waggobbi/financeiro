@@ -20,18 +20,18 @@ export function NovaSenha() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <form onSubmit={salvar} className="card w-full max-w-sm space-y-4 p-6">
-        <h1 className="text-xl font-semibold">Nova senha</h1>
+    <div className="flex min-h-screen items-center justify-center bg-cobalto p-4">
+      <form onSubmit={salvar} className="w-full max-w-sm space-y-4 rounded-lg bg-white p-6 sm:p-8">
+        <h1 className="text-3xl font-extrabold tracking-tight">Nova senha</h1>
         <Erro msg={erro} />
-        <div>
-          <label className="label">Nova senha</label>
+        <label className="block">
+          <span className="label">Nova senha</span>
           <input className="input" type="password" autoComplete="new-password" value={senha} onChange={(e) => setSenha(e.target.value)} />
-        </div>
-        <div>
-          <label className="label">Confirmar</label>
+        </label>
+        <label className="block">
+          <span className="label">Confirmar</span>
           <input className="input" type="password" autoComplete="new-password" value={conf} onChange={(e) => setConf(e.target.value)} />
-        </div>
+        </label>
         <button className="btn-primary w-full">Salvar</button>
       </form>
     </div>

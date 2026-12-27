@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { Erro } from '../../../components/Erro'
 import { Modal } from '../../../components/Modal'
+import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
 import { dataBR, moeda } from '../../../lib/format'
 import { encerrarParcelamento, excluirParcelamento, listarParcelamentos, listarTodasParcelas, useCadastros, useCarregar } from '../api'
+import { BarraParcelas } from '../components/BarraParcelas'
 import { LancamentoForm } from '../components/LancamentoForm'
 import { ListaLancamentos } from '../components/ListaLancamentos'
+import { resumirParcelamentos, type ResumoParcelamento } from '../parcelas'
 import type { Parcelamento } from '../types'
 
 export function Parcelamentos() {
@@ -18,25 +21,12 @@ export function Parcelamentos() {
   const [mostrarFinalizados, setMostrarFinalizados] = useState(false)
   const [erroAcao, setErroAcao] = useState<string | null>(null)
 
-  const erro = cad.erro ?? dados.erro ?? erroAcao
-  if (cad.erro || dados.erro) return <Erro msg={erro} />
-  if (!cad.dados || !dados.dados) return <div className="text-slate-500">Carregando…</div>
+  if (cad.erro || dados.erro) return <Corpo><Erro msg={cad.erro ?? dados.erro} /></Corpo>
+  if (!cad.dados || !dados.dados) return <Carregando />
   const { contas, categorias } = cad.dados
   const contaMap = Object.fromEntries(contas.map((c) => [c.id, c]))
 
-  const linhas = dados.dados.ps.map((p) => {
-    const parcelas = dados.dados!.parcelas.filter((l) => l.parcelamento_id === p.id)
-    const pagas = parcelas.filter((l) => l.data_pagamento)
-    const restantes = parcelas.filter((l) => !l.data_pagamento)
-    return {
-      p,
-      parcelas,
-      pagas: pagas.length,
-      total: parcelas.length,
-      falta: restantes.reduce((a, l) => a + l.valor, 0),
-      proxima: restantes[0],
-    }
-  })
+  const linhas = resumirParcelamentos(dados.dados.ps, dados.dados.parcelas)
   const ativos = linhas.filter((l) => l.proxima)
   const finalizados = linhas.filter((l) => !l.proxima)
   const totalMensal = ativos.reduce((a, l) => a + (l.proxima?.valor ?? 0), 0)
@@ -52,59 +42,55 @@ export function Parcelamentos() {
     }
   }
 
-  const linha = (l: (typeof linhas)[number]) => (
-    <button key={l.p.id} onClick={() => setAberto(l.p)} className="card w-full text-left transition hover:border-indigo-300">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="truncate font-medium">{l.p.descricao}</div>
-          <div className="text-xs text-slate-500">
-            {l.p.modo === 'parcelado' ? `Parcelado em ${l.p.num_parcelas}x · total ${moeda(l.p.valor_total)}` : `Todo mês por ${l.p.num_parcelas} meses`}
-            {l.p.conta_id && contaMap[l.p.conta_id] && ` · ${contaMap[l.p.conta_id].nome}`}
-          </div>
-        </div>
-        <div className="text-right">
-          <div className={`font-semibold ${l.p.tipo === 'entrada' ? 'text-emerald-600' : ''}`}>{l.proxima ? moeda(l.proxima.valor) : '✓ quitado'}</div>
-          {l.proxima && <div className="text-xs text-slate-500">próx. {dataBR(l.proxima.data_vencimento)}</div>}
-        </div>
+  const linha = (l: ResumoParcelamento) => (
+    <button key={l.p.id} onClick={() => setAberto(l.p)} className="cursor-pointer rounded bg-nevoa p-5 text-left transition hover:brightness-95">
+      <div className="flex items-start justify-between gap-4 text-[19px] font-bold leading-tight">
+        <span className="min-w-0 break-words">{l.p.descricao}</span>
+        <span className={`whitespace-nowrap ${l.p.tipo === 'entrada' ? 'text-cobalto' : ''}`}>{l.proxima ? moeda(l.proxima.valor) : 'Quitado'}</span>
       </div>
-      <div className="mt-3 flex items-center gap-2">
-        <div className="h-2 flex-1 rounded bg-slate-100">
-          <div className="h-2 rounded bg-indigo-500" style={{ width: `${l.total ? (l.pagas / l.total) * 100 : 0}%` }} />
-        </div>
-        <span className="text-xs text-slate-500">{l.pagas}/{l.total}</span>
+      <div className="mt-1 flex justify-between gap-4 text-suave">
+        <span>
+          {l.p.modo === 'parcelado' ? `${l.p.num_parcelas} parcelas, total de ${moeda(l.p.valor_total)}` : `Todo mês, por ${l.p.num_parcelas} meses`}
+          {l.p.conta_id && contaMap[l.p.conta_id] && `, ${contaMap[l.p.conta_id].nome}`}
+        </span>
+        {l.proxima && <span className="whitespace-nowrap">vence {dataBR(l.proxima.data_vencimento)}</span>}
       </div>
-      {l.proxima && <div className="mt-1 text-xs text-slate-500">Falta {moeda(l.falta)}</div>}
+      <div className="mb-2 mt-4"><BarraParcelas pagas={l.pagas} total={l.total} /></div>
+      <div className="flex justify-between gap-4">
+        <span>{l.pagas} de {l.total} pagas</span>
+        {l.proxima && <span>Faltam {moeda(l.falta)}</span>}
+      </div>
     </button>
   )
 
   const abertoLinha = aberto && linhas.find((l) => l.p.id === aberto.id)
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">Parcelamentos e recorrentes</h1>
-        <div className="ml-auto flex gap-2">
-          <button className="btn-ghost border border-slate-200" onClick={() => setNovo('recorrente')}>+ Conta mensal</button>
-          <button className="btn-primary" onClick={() => setNovo('parcelado')}>+ Compra parcelada</button>
-        </div>
-      </div>
-      <Erro msg={erroAcao} />
-      <div className="card flex items-baseline justify-between">
-        <span className="text-sm text-slate-500">Comprometido no próximo mês ({ativos.length} ativos)</span>
-        <span className="text-2xl font-semibold">{moeda(totalMensal)}</span>
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        {ativos.map((l) => linha(l))}
-      </div>
-      {ativos.length === 0 && <div className="card text-center text-sm text-slate-500">Nenhum parcelamento ativo.</div>}
-      {finalizados.length > 0 && (
-        <div>
-          <button className="text-sm text-indigo-600 hover:underline" onClick={() => setMostrarFinalizados(!mostrarFinalizados)}>
-            {mostrarFinalizados ? 'Ocultar' : 'Mostrar'} quitados ({finalizados.length})
-          </button>
-          {mostrarFinalizados && <div className="mt-3 grid gap-3 opacity-70 md:grid-cols-2">{finalizados.map((l) => linha(l))}</div>}
-        </div>
-      )}
+    <>
+      <Topo
+        titulo="Parcelamentos"
+        acoes={
+          <>
+            <button className="btn-topo" onClick={() => setNovo('parcelado')}>Compra parcelada</button>
+            <button className="btn-topo" onClick={() => setNovo('recorrente')}>Conta mensal</button>
+          </>
+        }
+      >
+        <Numero rotulo={`Próximas parcelas (${ativos.length} ${ativos.length === 1 ? 'ativo' : 'ativos'})`} valor={moeda(totalMensal)} destaque />
+      </Topo>
+      <Corpo>
+        <Erro msg={erroAcao} />
+        {ativos.length === 0 && <div className="vazio">Nenhum parcelamento ativo. Registre uma compra parcelada ou uma conta que se repete todo mês.</div>}
+        <div className="grid gap-1 md:grid-cols-2">{ativos.map((l) => linha(l))}</div>
+        {finalizados.length > 0 && (
+          <div className="mt-6">
+            <button className="btn-ghost" onClick={() => setMostrarFinalizados(!mostrarFinalizados)}>
+              {mostrarFinalizados ? 'Ocultar' : 'Mostrar'} quitados ({finalizados.length})
+            </button>
+            {mostrarFinalizados && <div className="mt-3 grid gap-1 md:grid-cols-2">{finalizados.map((l) => linha(l))}</div>}
+          </div>
+        )}
+      </Corpo>
 
       {novo && (
         <Modal titulo={novo === 'parcelado' ? 'Nova compra parcelada' : 'Nova conta mensal'} onClose={() => setNovo(null)}>
@@ -117,7 +103,7 @@ export function Parcelamentos() {
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             {abertoLinha.proxima && (
               <button
-                className="btn-ghost border border-slate-200"
+                className="btn-ghost"
                 onClick={() => confirm('Apagar as parcelas ainda não pagas? As pagas ficam no histórico.') && acao(() => encerrarParcelamento(abertoLinha.p.id))}
               >
                 Encerrar (apagar pendentes)
@@ -132,6 +118,6 @@ export function Parcelamentos() {
           </div>
         </Modal>
       )}
-    </div>
+    </>
   )
 }

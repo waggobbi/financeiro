@@ -10,6 +10,7 @@ export function LancamentoForm({
   inicial,
   tipoInicial = 'saida',
   repetirInicial = 'nao',
+  dataInicial,
   contas,
   categorias,
   onSalvo,
@@ -17,6 +18,7 @@ export function LancamentoForm({
   inicial?: Lancamento
   tipoInicial?: Tipo
   repetirInicial?: Repetir
+  dataInicial?: string
   contas: Conta[]
   categorias: Categoria[]
   onSalvo: () => void
@@ -25,7 +27,7 @@ export function LancamentoForm({
   const [tipo, setTipo] = useState<Tipo>(inicial?.tipo ?? tipoInicial)
   const [descricao, setDescricao] = useState(inicial?.descricao ?? '')
   const [valor, setValor] = useState(inicial ? String(inicial.valor).replace('.', ',') : '')
-  const [venc, setVenc] = useState(inicial?.data_vencimento ?? hoje())
+  const [venc, setVenc] = useState(inicial?.data_vencimento ?? dataInicial ?? hoje())
   const [pago, setPago] = useState(inicial ? inicial.data_pagamento != null : false)
   const [dataPag, setDataPag] = useState(inicial?.data_pagamento ?? hoje())
   const [contaId, setContaId] = useState(inicial?.conta_id ?? contas.find((c) => c.ativo)?.id ?? '')
@@ -89,42 +91,43 @@ export function LancamentoForm({
           <button
             type="button"
             key={t}
+            aria-pressed={tipo === t}
             onClick={() => (setTipo(t), setCatId(''))}
-            className={`btn border ${tipo === t ? (t === 'saida' ? 'border-red-300 bg-red-50 text-red-700' : 'border-emerald-300 bg-emerald-50 text-emerald-700') : 'border-slate-200 text-slate-600'}`}
+            className={`btn ${tipo === t ? (t === 'saida' ? 'bg-rosa' : 'bg-cobalto text-white') : 'bg-nevoa hover:bg-claro'}`}
           >
-            {t === 'saida' ? '↓ Saída / despesa' : '↑ Entrada / receita'}
+            {t === 'saida' ? 'Saída' : 'Entrada'}
           </button>
         ))}
       </div>
-      <div>
-        <label className="label">Descrição</label>
+      <label className="block">
+        <span className="label">Descrição</span>
         <input className="input" value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Ex.: Conta de luz" autoFocus />
-      </div>
+      </label>
       <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="label">{repetir === 'parcelado' ? 'Valor total' : repetir === 'recorrente' ? 'Valor mensal' : 'Valor'} (R$)</label>
+        <label className="block">
+          <span className="label">{repetir === 'parcelado' ? 'Valor total' : repetir === 'recorrente' ? 'Valor mensal' : 'Valor'} (R$)</span>
           <input className="input" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" />
-        </div>
-        <div>
-          <label className="label">{repetir === 'nao' ? 'Vencimento' : '1º vencimento'}</label>
+        </label>
+        <label className="block">
+          <span className="label">{repetir === 'nao' ? 'Vencimento' : '1º vencimento'}</span>
           <input className="input" type="date" value={venc} onChange={(e) => setVenc(e.target.value)} required />
-        </div>
+        </label>
       </div>
 
       {!editando && (
-        <div className="rounded-lg bg-slate-50 p-3">
-          <label className="label">Repetir</label>
+        <div className="rounded bg-nevoa p-3">
+          <div className="label">Repetir</div>
           <div className="grid grid-cols-3 gap-2">
             {([['nao', 'Não'], ['parcelado', 'Parcelado'], ['recorrente', 'Todo mês']] as [Repetir, string][]).map(([k, l]) => (
-              <button type="button" key={k} onClick={() => setRepetir(k)} className={`btn border text-xs ${repetir === k ? 'border-indigo-300 bg-white text-indigo-700' : 'border-transparent text-slate-600'}`}>
+              <button type="button" key={k} aria-pressed={repetir === k} onClick={() => setRepetir(k)} className={`btn px-2 ${repetir === k ? 'bg-tinta text-white' : 'bg-white hover:bg-claro'}`}>
                 {l}
               </button>
             ))}
           </div>
           {repetir !== 'nao' && (
-            <div className="mt-3 flex items-center gap-2 text-sm">
-              <input className="input w-20" type="number" min={1} max={360} value={n} onChange={(e) => setN(e.target.value)} />
-              <span className="text-slate-600">
+            <div className="mt-3 flex items-center gap-2">
+              <input aria-label="Número de parcelas" className="input w-20" type="number" min={1} max={360} value={n} onChange={(e) => setN(e.target.value)} />
+              <span>
                 {repetir === 'parcelado'
                   ? v > 0 && `parcelas de ${moeda(divideParcelas(v, parcelas)[parcelas - 1])}`
                   : v > 0 && `meses (total ${moeda(v * parcelas)})`}
@@ -135,42 +138,42 @@ export function LancamentoForm({
       )}
 
       <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="label">Conta / cartão</label>
+        <label className="block">
+          <span className="label">Conta / cartão</span>
           <select className="input" value={contaId} onChange={(e) => setContaId(e.target.value)}>
             <option value="">—</option>
             {contas.filter((c) => c.ativo || c.id === contaId).map((c) => (
               <option key={c.id} value={c.id}>{c.nome}</option>
             ))}
           </select>
-        </div>
-        <div>
-          <label className="label">Categoria</label>
+        </label>
+        <label className="block">
+          <span className="label">Categoria</span>
           <select className="input" value={catId} onChange={(e) => setCatId(e.target.value)}>
             <option value="">—</option>
             {cats.map((c) => (
               <option key={c.id} value={c.id}>{c.nome}</option>
             ))}
           </select>
-        </div>
+        </label>
       </div>
 
       {(editando || repetir === 'nao') && (
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={pago} onChange={(e) => setPago(e.target.checked)} className="h-4 w-4" />
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={pago} onChange={(e) => setPago(e.target.checked)} className="h-5 w-5 accent-cobalto" />
             {tipo === 'saida' ? 'Já foi pago' : 'Já foi recebido'}
           </label>
           {pago && <input className="input w-auto" type="date" value={dataPag} onChange={(e) => setDataPag(e.target.value)} />}
         </div>
       )}
 
-      <div>
-        <label className="label">Observação</label>
+      <label className="block">
+        <span className="label">Observação</span>
         <textarea className="input" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} />
-      </div>
+      </label>
       {editando && inicial?.parcelamento_id && (
-        <p className="text-xs text-slate-500">Esta é a parcela {inicial.parcela_num}. A alteração vale só para ela.</p>
+        <p className="text-sm text-suave">Esta é a parcela {inicial.parcela_num}. A alteração vale só para ela.</p>
       )}
       <div className="flex justify-end gap-2 pt-2">
         <button className="btn-primary" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
