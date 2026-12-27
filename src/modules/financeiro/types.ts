@@ -83,6 +83,22 @@ export type Parcelamento = {
   categoria_id: string | null
 }
 
+/** Dinheiro guardado que rende um percentual do CDI. */
+export type Cofrinho = { id: string; nome: string; pct_cdi: number }
+
+/** Movimento do cofrinho. É transferência: não conta como entrada nem saída. */
+export type MovCofrinho = {
+  id: string
+  cofrinho_id: string
+  /** inicial = já estava lá; resgatar = valor líquido que caiu na conta; acerto = saldo que o banco mostrava */
+  tipo: 'inicial' | 'guardar' | 'resgatar' | 'acerto'
+  valor: number
+  data: string
+  conta_id: string | null
+  observacao: string | null
+  created_at: string
+}
+
 export const TIPOS_CONTA: Record<Conta['tipo'], string> = {
   corrente: 'Conta corrente',
   poupanca: 'Poupança',

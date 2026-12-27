@@ -1,7 +1,7 @@
 # Hub Pessoal
 
 Site pessoal com login para organizar a vida. Primeiro módulo: **Financeiro**
-(contas e cartões, entradas e saídas, contas a pagar/receber, parcelamentos e contas mensais).
+(contas e cartões, entradas e saídas, contas a pagar/receber, parcelamentos, contas mensais e cofrinho que rende CDI).
 
 - **Front-end:** React + Vite + TypeScript + Tailwind, site estático no GitHub Pages
 - **Login e banco:** Supabase (Auth com e-mail e senha + Postgres com Row Level Security)
