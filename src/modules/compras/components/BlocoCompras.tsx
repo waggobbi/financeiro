@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { Erro } from '../../../components/Erro'
+import { IconeModulo } from '../../../components/IconeModulo'
 import { useCompras } from '../api'
 
 /** As compras na página Início: quantos itens faltam em cada lista. */
@@ -7,8 +8,8 @@ export function BlocoCompras() {
   const { dados, erro } = useCompras(null)
   const faltam = dados?.abertos.filter((i) => i.estado === 'comprar') ?? []
   return (
-    <section className="flex flex-col rounded bg-claro p-5 sm:p-6">
-      <h2 className="text-2xl font-extrabold tracking-tight">Compras</h2>
+    <section className="cartao flex flex-col p-5 sm:p-6">
+      <h2 className="flex items-center gap-3.5 text-2xl font-extrabold tracking-tight"><IconeModulo id="compras" />Compras</h2>
       <Erro msg={erro} />
       {dados && (
         <>

@@ -1,4 +1,4 @@
-# Hub Pessoal
+# WM•OS
 
 Site com login para organizar a vida e a casa. Cada área fica em uma aba do menu, e a página Início resume todas.
 
@@ -81,6 +81,8 @@ compartilhada tem `grupo_id` e a regra `using (grupo_id = (select public.hub_meu
 As tabelas `fin_*` continuam só do dono. O módulo Nós (`0011`) guarda o que é dos dois em `nos_*`, que o site só lê; toda
 gravação passa por funções do banco. Cada gasto gera um lançamento com a parte de cada pessoa e, para quem pagou, uma
 transferência com o que adiantou. Rode `npm run teste:privacidade` depois de mexer em qualquer tabela.
+
+Foto de cada pessoa (`0013`): fica em `hub_membros`, reduzida pelo site, e só o grupo vê. Nunca ponha fotos em `public/`.
 
 Cartão compartilhado (`0012`): o dono tem o cartão normal e a outra pessoa tem um "cartão de outra pessoa", ligados por
 `fin_contas.nos_cartao_id`. A compra fica em `fin_lancamentos` de quem lançou, com `nos_de_quem` (`metade`, `eu`, `outro`

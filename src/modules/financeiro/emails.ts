@@ -29,7 +29,7 @@ export type ConfigEmail = {
 
 /** De quem sai o e-mail: vale para o hub inteiro e só o administrador vê e muda. */
 export type Remetente = { nome: string; usuario: string; dominio: string }
-const REMETENTE: Remetente = { nome: 'Hub Pessoal', usuario: 'financeiro', dominio: 'wagnergobbi.com.br' }
+const REMETENTE: Remetente = { nome: 'WM OS', usuario: 'financeiro', dominio: 'wagnergobbi.com.br' }
 
 const PADRAO: Omit<ConfigEmail, 'para' | 'detalhes'> = {
   ativo: false,

@@ -3,7 +3,7 @@ export function BarraParcelas({ pagas, total }: { pagas: number; total: number }
   if (total > 24)
     return (
       <div aria-hidden="true" className="h-6 overflow-hidden rounded bg-claro">
-        <div className="h-full bg-cobalto" style={{ width: `${(pagas / total) * 100}%` }} />
+        <div className="anima-crescer h-full bg-cobalto" style={{ width: `${(pagas / total) * 100}%` }} />
       </div>
     )
   return (

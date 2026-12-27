@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { deslocaMes, mesAtual, nomeMes } from '../lib/format'
 import { Icone } from './Icone'
 
-/** Faixa azul com o título da página. Continua o cabeçalho do Layout. */
+/** Faixa azul-marinho com o título da página. Continua o cabeçalho do Layout. */
 export function Topo({ titulo, grande = false, acoes, children }: { titulo: string; grande?: boolean; acoes?: ReactNode; children?: ReactNode }) {
   return (
     <div className="bg-cobalto text-white">

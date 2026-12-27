@@ -13,7 +13,7 @@ export function Modal({ titulo, onClose, children }: { titulo: string; onClose: 
         role="dialog"
         aria-modal="true"
         aria-label={titulo}
-        className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-lg bg-white p-5 sm:rounded-lg sm:p-6"
+        className="anima-subir max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl sm:p-6"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-3">

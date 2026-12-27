@@ -85,23 +85,23 @@ function quando(venc: string, hoje: string): string {
 
 type Item = { nome: string; detalhe?: string; valor?: string }
 type Bloco = { titulo: string; cor: string; itens: Item[]; nota?: string }
-const MANGA = '#ffc43d', ROSA = '#ffd2e0', CLARO = '#dce4ff', CEU = '#b4c5f8'
+const MANGA = '#f2b8a0', ROSA = '#ecd2d8', CLARO = '#dbe2ea', CEU = '#b5c1d0'
 
 /** Tabelas e estilo embutido, porque é o que os leitores de e-mail entendem. */
 function montar(assunto: string, titulo: string, blocos: Bloco[], link: { texto: string; url: string }, extra: Partial<Email> = {}): Email {
   const linha = (i: Item) => `<tr>
-<td style="padding:10px 0;border-bottom:1px solid ${CLARO};font-size:16px;line-height:1.35"><strong>${esc(i.nome)}</strong>${i.detalhe ? `<br><span style="font-size:14px;color:#4d5880">${esc(i.detalhe)}</span>` : ''}</td>
+<td style="padding:10px 0;border-bottom:1px solid ${CLARO};font-size:16px;line-height:1.35"><strong>${esc(i.nome)}</strong>${i.detalhe ? `<br><span style="font-size:14px;color:#55647a">${esc(i.detalhe)}</span>` : ''}</td>
 <td align="right" style="padding:10px 0 10px 12px;border-bottom:1px solid ${CLARO};font-size:16px;font-weight:bold;white-space:nowrap">${i.valor ? esc(i.valor) : ''}</td></tr>`
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(assunto)}</title></head>
-<body style="margin:0;padding:0;background:#eef1fa;color:#14204a;font-family:'Segoe UI',Helvetica,Arial,sans-serif">
+<body style="margin:0;padding:0;background:#f5f7fa;color:#12182b;font-family:'Segoe UI',Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff">
-<tr><td style="background:#1d3fbb;color:#ffffff;padding:24px"><div style="font-size:15px;font-weight:bold">Hub Pessoal</div><h1 style="margin:8px 0 0;font-size:30px;line-height:1.1">${esc(titulo)}</h1></td></tr>
+<tr><td style="background:#12182b;color:#ffffff;padding:24px"><div style="font-size:15px;font-weight:bold">WM•OS</div><h1 style="margin:8px 0 0;font-size:30px;line-height:1.1">${esc(titulo)}</h1></td></tr>
 <tr><td style="padding:24px">${blocos.map((b) => `<h2 style="margin:0 0 6px;padding:8px 12px;background:${b.cor};font-size:17px;line-height:1.3">${esc(b.titulo)}</h2>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${b.itens.map(linha).join('')}</table>
 ${b.nota ? `<p style="margin:10px 0 0;font-size:15px;line-height:1.45">${esc(b.nota)}</p>` : ''}<div style="height:24px;line-height:24px">&nbsp;</div>`).join('')}
-<a href="${esc(link.url)}" style="display:inline-block;background:${MANGA};color:#14204a;padding:13px 20px;font-size:16px;font-weight:bold;text-decoration:none">${esc(link.texto)}</a></td></tr>
-<tr><td style="padding:0 24px 24px;font-size:13px;color:#4d5880">Para mudar ou desligar, abra <a href="${SITE}/financeiro/emails" style="color:#1d3fbb">E-mails no hub</a>.</td></tr>
+<a href="${esc(link.url)}" style="display:inline-block;background:${MANGA};color:#12182b;padding:13px 20px;font-size:16px;font-weight:bold;text-decoration:none">${esc(link.texto)}</a></td></tr>
+<tr><td style="padding:0 24px 24px;font-size:13px;color:#55647a">Para mudar ou desligar, abra <a href="${SITE}/financeiro/emails" style="color:#12182b">E-mails no hub</a>.</td></tr>
 </table></td></tr></table></body></html>`
   const text = [
     titulo,

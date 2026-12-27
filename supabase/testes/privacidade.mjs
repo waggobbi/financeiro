@@ -160,6 +160,14 @@ for (const t of ['hub_grupos', 'hub_membros', 'hub_convites']) {
   conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: a Bia vê o grupo dos outros`)
   await nega(`${t}: gravação direta liberada`, bia.c.from(t).insert(t === 'hub_membros' ? { grupo_id: grupo, user_id: bia.id, nome: 'Bia' } : {}))
 }
+// a foto: cada um troca só a própria, e só o grupo vê
+const foto = 'data:image/png;base64,iVBORw0KGgo='
+ok(await ana.c.rpc('hub_guardar_foto', { p_foto: foto }), 'foto')
+const fotos = ok(await caio.c.from('hub_membros').select('nome, foto'), 'fotos')
+conferir(fotos.find((m) => m.nome === 'Ana')?.foto === foto, 'o Caio não vê a foto da Ana')
+conferir(fotos.find((m) => m.nome === 'Caio')?.foto === null, 'a foto da Ana foi para o Caio')
+await nega('a Bia guardou foto sem grupo', bia.c.rpc('hub_guardar_foto', { p_foto: foto }))
+await nega('foto que não é imagem foi aceita', ana.c.rpc('hub_guardar_foto', { p_foto: 'javascript:alert(1)' }))
 await nega('a Ana entrou em dois grupos', ana.c.rpc('hub_convidar', { p_email: bia.email, p_nome: 'Ana' }))
 // estar no grupo não abre o financeiro
 for (const t of tabelas.filter((t) => t.startsWith('fin_')))

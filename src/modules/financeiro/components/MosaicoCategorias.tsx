@@ -1,7 +1,7 @@
 import { moeda } from '../../../lib/format'
 import type { Categoria, Lancamento } from '../types'
 
-const TONS = ['bg-cobalto text-white', 'bg-[#3f62d8] text-white', 'bg-[#8fa8f2]', 'bg-ceu', 'bg-[#cbd7fb]', 'bg-claro']
+const TONS = ['bg-cobalto text-white', 'bg-[#34425a] text-white', 'bg-[#55657d] text-white', 'bg-ceu', 'bg-[#c9d3de]', 'bg-claro']
 
 /** Saídas por categoria, da maior para a menor. O que passa de seis blocos é somado no último. */
 export function MosaicoCategorias({ itens, categorias }: { itens: Lancamento[]; categorias: Categoria[] }) {
