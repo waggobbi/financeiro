@@ -56,6 +56,8 @@ export type Lancamento = {
   /** cobrança de uma compra recorrente */
   assinatura_id: string | null
   etiquetas: string[]
+  /** veio do Nós: valor é a minha parte, e valor_compra só existe se sou eu quem paga */
+  nos_gasto_id: string | null
   /** quantos comprovantes tem (contado na leitura) */
   anexos: number
 }
@@ -83,6 +85,9 @@ export type Transferencia = {
   valor: number
   data: string
   observacao: string | null
+  /** veio do Nós: o que adiantei pelo outro, ou o dinheiro de um acerto */
+  nos_gasto_id: string | null
+  nos_acerto_id: string | null
 }
 
 export type Parcelamento = {

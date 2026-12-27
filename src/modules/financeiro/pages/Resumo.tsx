@@ -16,7 +16,7 @@ import { LancamentoForm } from '../components/LancamentoForm'
 import { ListaLancamentos } from '../components/ListaLancamentos'
 import { MosaicoCategorias } from '../components/MosaicoCategorias'
 import { PrimeirosPassos } from '../components/PrimeirosPassos'
-import { agruparFaturas, linkFatura } from '../faturas'
+import { agruparFaturas, linkFatura, linkGasto } from '../faturas'
 import { resumirParcelamentos } from '../parcelas'
 import { CONTA_NOVA, type Conta, type Lancamento } from '../types'
 
@@ -128,8 +128,8 @@ export function ResumoFinanceiro() {
                       <div>{l.data_vencimento < h ? <strong>venceu {diaMes(l.data_vencimento)}</strong> : l.data_vencimento === h ? 'vence hoje' : `dia ${diaMes(l.data_vencimento)}`}</div>
                     </div>
                     <span className="font-bold tabular-nums">{moeda(l.valor)}</span>
-                    {l.fatura ? (
-                      <Link className="btn-escuro px-3.5" aria-label={`Ver ${l.descricao}`} to={linkFatura(l)}>Ver</Link>
+                    {l.fatura || l.nos_gasto_id ? (
+                      <Link className="btn-escuro px-3.5" aria-label={`Ver ${l.descricao}`} to={l.fatura ? linkFatura(l) : linkGasto(l)}>Ver</Link>
                     ) : <button className="btn-escuro px-3.5" aria-label={`Marcar ${l.descricao} como pago`} onClick={() => acao(() => marcarPago(l.id, h))}>Pagar</button>}
                   </div>
                 ))}

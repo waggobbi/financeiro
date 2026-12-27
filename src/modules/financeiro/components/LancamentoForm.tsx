@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
+import { useGrupo } from '../../../lib/grupo'
+import { CampoDeQuem } from '../../nos/components/Campos'
+import { salvarGasto, type DeQuem } from '../../nos/nos'
 import { divideParcelas, hoje, metade, moeda, parseValor } from '../../../lib/format'
-import { criarParcelamento, salvarLancamento } from '../api'
+import { criarParcelamento, excluirLancamento, salvarLancamento } from '../api'
 import { criarAssinatura, criarCompra, faturaPara } from '../cartoes'
 import { trocarLancamento, useComprovantes } from '../comprovantes'
 import { cartaoConfigurado, ehCartao } from '../faturas'
@@ -44,6 +47,9 @@ export function LancamentoForm({
   const [repetir, setRepetir] = useState<Repetir>(repetirInicial)
   const [n, setN] = useState('12')
   const [divididaMarcada, setDividida] = useState(false)
+  const grupo = useGrupo().dados?.grupo
+  const [compartilhado, setCompartilhado] = useState(false)
+  const [quem, setQuem] = useState<DeQuem>('metade')
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
 
@@ -51,6 +57,8 @@ export function LancamentoForm({
   const noCartao = conta != null && ehCartao(conta)
   // no cartão, "todo mês" é uma compra recorrente, sem número de meses
   const assinatura = noCartao && repetir === 'recorrente'
+  const podeCompartilhar = grupo != null && tipo === 'saida' && !noCartao && repetir === 'nao' && !inicial?.parcelamento_id
+  const dosDois = podeCompartilhar && compartilhado
   const cats = categorias.filter((c) => c.tipo === tipo)
   const v = parseValor(valor)
   const dividida = divididaMarcada && noCartao && conta.de_terceiro
@@ -63,6 +71,7 @@ export function LancamentoForm({
     if (!(v > 0)) return setErro('Informe um valor maior que zero.')
     if (noCartao && !cartaoConfigurado(conta)) return setErro(`Informe o fechamento e o vencimento do ${conta.nome} em Cartões antes de lançar.`)
     if (assinatura && tipo === 'entrada') return setErro('Entrada no cartão é um estorno e não se repete. Escolha "Não" em Repetir.')
+    if (dosDois && pago && dataPag > hoje()) return setErro('Em um gasto compartilhado, a data do pagamento não pode ser futura.')
     setSalvando(true)
     setErro(null)
     try {
@@ -76,6 +85,9 @@ export function LancamentoForm({
       }
       if (id) {
         // já salvou antes e só o envio do comprovante falhou
+      } else if (dosDois) {
+        id = await salvarGasto(null, { ...comum, valor: v, data_vencimento: venc, data_pagamento: pago ? dataPag : null, deQuem: quem, observacao: obs || null })
+        if (inicial) await (id ? trocarLancamento(inicial.id, id) : excluirLancamento(inicial.id))
       } else if (assinatura) {
         id = await criarAssinatura({
           conta_id: conta.id,
@@ -120,7 +132,7 @@ export function LancamentoForm({
           observacao: obs || null,
         })
       }
-      await comp.enviar(id)
+      if (id) await comp.enviar(id)
       onSalvo()
     } catch (e) {
       setErro((e as Error).message)
@@ -217,12 +229,26 @@ export function LancamentoForm({
         </div>
       )}
 
+      {podeCompartilhar && (
+        <div className="space-y-3 rounded bg-nevoa p-3">
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={compartilhado} onChange={(e) => setCompartilhado(e.target.checked)} />
+            Compartilhado com {grupo.outro.nome}
+          </label>
+          {compartilhado && (
+            <>
+              <CampoDeQuem grupo={grupo} valor={quem} onMudar={setQuem} total={v} />
+              <p className="text-sm text-suave">{grupo.outro.nome} vê a descrição, a data e o valor. Conta, categoria, observação, etiquetas e comprovantes continuam só seus.</p>
+            </>
+          )}
+        </div>
+      )}
       <label className="block">
         <span className="label">Observação</span>
         <textarea className="input" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} />
       </label>
       <CampoEtiquetas valor={etiquetas} onMudar={setEtiquetas} />
-      <CampoComprovantes c={comp} />
+      {!(dosDois && quem === 'outro') && <CampoComprovantes c={comp} />}
       {editando && inicial?.parcelamento_id && (
         <p className="text-sm text-suave">Esta é a parcela {inicial.parcela_num}. A alteração vale só para ela.</p>
       )}

@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import { financeiro } from './financeiro'
+import { nos } from './nos'
 
 /**
  * Cada módulo do hub se registra aqui. Para criar um módulo novo:
@@ -21,6 +22,6 @@ export type HubModule = {
 }
 
 /** O primeiro módulo é a página inicial do hub. */
-export const modulos: HubModule[] = [financeiro]
+export const modulos: HubModule[] = [financeiro, nos]
 
 export const emBreve: Pick<HubModule, 'id' | 'nome'>[] = [{ id: 'compras', nome: 'Listas de compras' }]

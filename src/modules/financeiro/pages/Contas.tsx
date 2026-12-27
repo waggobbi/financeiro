@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { Erro } from '../../../components/Erro'
 import { Modal } from '../../../components/Modal'
 import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
@@ -12,6 +12,7 @@ import { CONTA_NOVA, TIPOS_CONTA, type Categoria, type Conta, type Tipo, type Tr
 
 export function Contas() {
   const cad = useCadastros()
+  const navigate = useNavigate()
   const saldos = useCarregar(listarSaldos, [])
   const transf = useCarregar(listarTransferencias, [])
   const [transferindo, setTransferindo] = useState<Transferencia | 'nova' | null>(null)
@@ -74,9 +75,9 @@ export function Contas() {
             <h2 className="titulo mb-3">Transferências</h2>
             <div className="divide-y divide-claro border-y border-claro">
               {(todas ? transf.dados : transf.dados.slice(0, 5)).map((t) => (
-                <button key={t.id} className="flex min-h-15 w-full cursor-pointer items-center justify-between gap-3 py-2 text-left hover:bg-nevoa" onClick={() => setTransferindo(t)}>
+                <button key={t.id} className="flex min-h-15 w-full cursor-pointer items-center justify-between gap-3 py-2 text-left hover:bg-nevoa" onClick={() => (t.nos_gasto_id ? navigate(`/nos?mes=${t.data.slice(0, 7)}&gasto=${t.nos_gasto_id}`) : t.nos_acerto_id ? navigate(`/nos?mes=${t.data.slice(0, 7)}`) : setTransferindo(t))}>
                   <span className="min-w-0">
-                    <span className="block text-[17px] font-semibold break-words">De {nomeConta(t.origem_id)} para {nomeConta(t.destino_id)}</span>
+                    <span className="block text-[17px] font-semibold break-words">{t.nos_gasto_id ? `Adiantado no Nós, de ${nomeConta(t.origem_id)}` : t.nos_acerto_id ? (t.origem_id ? `Acerto do Nós, pago de ${nomeConta(t.origem_id)}` : `Acerto do Nós, recebido em ${nomeConta(t.destino_id)}`) : `De ${nomeConta(t.origem_id)} para ${nomeConta(t.destino_id)}`}</span>
                     <span className="text-sm text-suave">{dataBR(t.data)}{t.observacao && `, ${t.observacao}`}</span>
                   </span>
                   <span className="whitespace-nowrap text-[17px] font-bold tabular-nums">{moeda(t.valor)}</span>

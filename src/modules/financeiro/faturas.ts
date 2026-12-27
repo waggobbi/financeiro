@@ -77,7 +77,10 @@ export function agruparFaturas(itens: Lancamento[], contas: Conta[], soFalta = f
   const grupos = new Map<string, Lancamento[]>()
   const saida: Lancamento[] = []
   for (const l of itens) {
-    if (!l.fatura) saida.push(l)
+    if (l.nos_gasto_id && soFalta) {
+      // quem paga desembolsa o valor cheio; para o outro, não há o que pagar ao banco
+      if (l.valor_compra != null) saida.push({ ...l, valor: l.valor_compra, valor_compra: null })
+    } else if (!l.fatura) saida.push(l)
     else {
       const k = `fatura:${l.conta_id}:${l.fatura}:${l.data_pagamento && !terceiros.has(l.conta_id!) ? 'paga' : 'aberta'}`
       grupos.set(k, [...(grupos.get(k) ?? []), l])
@@ -103,6 +106,7 @@ export function agruparFaturas(itens: Lancamento[], contas: Conta[], soFalta = f
       observacao: null,
       data_compra: null,
       etiquetas: [],
+      nos_gasto_id: null,
       anexos: 0,
     })
   }
@@ -110,6 +114,8 @@ export function agruparFaturas(itens: Lancamento[], contas: Conta[], soFalta = f
 }
 
 export const linkFatura = (l: Lancamento) => `/financeiro/cartoes?cartao=${l.conta_id}&fatura=${l.fatura!.slice(0, 7)}`
+
+export const linkGasto = (l: Lancamento) => `/nos?mes=${(l.data_pagamento ?? l.data_vencimento).slice(0, 7)}&gasto=${l.nos_gasto_id}`
 
 export type StatusFatura = 'aberta' | 'futura' | 'fechada' | 'vencida' | 'paga' | 'vazia'
 
