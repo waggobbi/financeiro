@@ -40,9 +40,13 @@ export const somaFatura = (ls: Lancamento[]) => Math.round(ls.reduce((a, l) => a
 export const somaFalta = (ls: Lancamento[]) =>
   Math.round(ls.filter((l) => !l.data_pagamento).reduce((a, l) => a + comSinal(l) - l.valor_pago, 0) * 100) / 100
 
+/** Cobrança recorrente que ainda não aconteceu: aparece na fatura, mas não ocupa limite nem conta como dívida futura. */
+export const aCobrar = (l: Lancamento, hoje: string) => l.assinatura_id != null && l.data_compra! > hoje
+
 /** Quanto se deve ao dono do cartão: até a fatura aberta e nas parcelas seguintes. Negativo = pagou a mais. */
 export function dividaCom(c: Conta, aberta: string, compras: Lancamento[], pagamentos: PagamentoCartao[]) {
-  const minhas = compras.filter((l) => l.conta_id === c.id)
+  // recorrente não tem fim: só conta quando entra na fatura aberta
+  const minhas = compras.filter((l) => l.conta_id === c.id && !(l.assinatura_id && l.fatura!.slice(0, 7) > aberta))
   const pago = pagamentos.filter((p) => p.conta_id === c.id).reduce((a, p) => a + p.valor, 0)
   const depois = somaFalta(minhas.filter((l) => l.fatura!.slice(0, 7) > aberta))
   const total = Math.round((somaFatura(minhas) - c.saldo_inicial - pago) * 100) / 100
@@ -87,6 +91,7 @@ export function agruparFaturas(itens: Lancamento[], contas: Conta[], soFalta = f
       categoria_id: null,
       parcelamento_id: null,
       parcela_num: null,
+      assinatura_id: null,
       observacao: null,
       data_compra: null,
     })

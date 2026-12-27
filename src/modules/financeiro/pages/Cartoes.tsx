@@ -6,13 +6,15 @@ import { Modal } from '../../../components/Modal'
 import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
 import { dataBR, deslocaMes, hoje, moeda, nomeMes } from '../../../lib/format'
 import { excluirConta, excluirLancamento, excluirParcelamento, listarParcelamentos, salvarConta, useCadastros, useCarregar } from '../api'
-import { desfazerPagamento, listarComprasCartao, listarFechamentos, listarPagamentos, marcarConferida } from '../cartoes'
+import { cancelarAssinatura, desfazerPagamento, listarComprasCartao, listarFechamentos, listarAssinaturas, listarPagamentos, marcarConferida } from '../cartoes'
+import { AssinaturaForm } from '../components/AssinaturaForm'
 import { CartaoForm } from '../components/CartaoForm'
 import { CompraForm } from '../components/CompraForm'
+import { ComprasRecorrentes } from '../components/ComprasRecorrentes'
 import { DividaCartao } from '../components/DividaCartao'
 import { FechamentoForm, PagarForm } from '../components/FaturaModais'
-import { cartaoConfigurado, dividaCom, ehCartao, faturaAberta, fechamentoDa, fechamentoNormal, somaFatura, somaFalta, statusFatura, vencimentoDa, type Cartao, type StatusFatura } from '../faturas'
-import type { Categoria, Conta, FechamentoAlterado, Lancamento, PagamentoCartao } from '../types'
+import { aCobrar, cartaoConfigurado, dividaCom, ehCartao, faturaAberta, fechamentoDa, fechamentoNormal, somaFatura, somaFalta, statusFatura, vencimentoDa, type Cartao, type StatusFatura } from '../faturas'
+import type { Assinatura, Categoria, Conta, FechamentoAlterado, Lancamento, PagamentoCartao } from '../types'
 
 const CARTAO_NOVO: Partial<Conta> = { tipo: 'cartao_credito', cor: '#7c3aed', ativo: true }
 const diaMes = (data: string) => dataBR(data).slice(0, 5)
@@ -23,8 +25,8 @@ export function Cartoes() {
   const [sp, setSp] = useSearchParams()
   const cad = useCadastros()
   const dados = useCarregar(async () => {
-    const [compras, alterados, parcelamentos, pagamentos] = await Promise.all([listarComprasCartao(), listarFechamentos(), listarParcelamentos(), listarPagamentos()])
-    return { compras, alterados, pagamentos, totalParcelas: Object.fromEntries(parcelamentos.map((p) => [p.id, p.num_parcelas])) }
+    const [compras, alterados, parcelamentos, pagamentos, assinaturas] = await Promise.all([listarComprasCartao(), listarFechamentos(), listarParcelamentos(), listarPagamentos(), listarAssinaturas()])
+    return { compras, alterados, pagamentos, assinaturas, totalParcelas: Object.fromEntries(parcelamentos.map((p) => [p.id, p.num_parcelas])) }
   }, [])
   const [editando, setEditando] = useState<Partial<Conta> | null>(null)
   const [erro, setErro] = useState<string | null>(null)
@@ -32,7 +34,7 @@ export function Cartoes() {
   if (cad.erro || dados.erro) return <Corpo><Erro msg={cad.erro ?? dados.erro} /></Corpo>
   if (!cad.dados || !dados.dados) return <Carregando />
 
-  const { compras, alterados, pagamentos, totalParcelas } = dados.dados
+  const { compras, alterados, pagamentos, assinaturas, totalParcelas } = dados.dados
   const cartoes = cad.dados.contas.filter(ehCartao).sort((a, b) => Number(b.ativo) - Number(a.ativo))
   const cartao = cartoes.find((c) => c.id === sp.get('cartao')) ?? cartoes[0]
   const h = hoje()
@@ -88,6 +90,7 @@ export function Cartoes() {
                 onMes={(m) => setSp({ cartao: cartao.id, fatura: m })}
                 compras={compras}
                 pagamentos={pagamentos.filter((p) => p.conta_id === cartao.id)}
+                assinaturas={assinaturas.filter((a) => a.conta_id === cartao.id)}
                 alterados={alterados}
                 totalParcelas={totalParcelas}
                 contas={cad.dados.contas}
@@ -128,7 +131,7 @@ function aPagar(c: Cartao, compras: Lancamento[], alterados: FechamentoAlterado[
 }
 
 function BlocoCartao({ c, atual, compras, pagamentos, alterados, hoje: h, onAbrir }: { c: Conta; atual: boolean; compras: Lancamento[]; pagamentos: PagamentoCartao[]; alterados: FechamentoAlterado[]; hoje: string; onAbrir: () => void }) {
-  const usado = somaFatura(compras.filter((l) => l.conta_id === c.id && !l.data_pagamento))
+  const usado = somaFatura(compras.filter((l) => l.conta_id === c.id && !l.data_pagamento && !aCobrar(l, h)))
   const pronto = cartaoConfigurado(c) ? c : null
   const mes = pronto && faturaAberta(pronto, h, alterados)
   const divida = pronto?.de_terceiro && mes ? dividaCom(c, mes, compras, pagamentos) : null
@@ -214,6 +217,7 @@ function Fatura({
   onMes,
   compras,
   pagamentos,
+  assinaturas,
   alterados,
   totalParcelas,
   contas,
@@ -226,6 +230,7 @@ function Fatura({
   onMes: (mes: string) => void
   compras: Lancamento[]
   pagamentos: PagamentoCartao[]
+  assinaturas: Assinatura[]
   alterados: FechamentoAlterado[]
   totalParcelas: Record<string, number>
   contas: Conta[]
@@ -236,6 +241,8 @@ function Fatura({
   const [tela, setTela] = useState<'nova' | 'pagar' | 'fechar' | null>(null)
   const [editando, setEditando] = useState<Lancamento | null>(null)
   const [excluindo, setExcluindo] = useState<Lancamento | null>(null)
+  // ao tocar numa cobrança recorrente: muda só ela ou também as próximas
+  const [proximasTambem, setProximasTambem] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [conferindo, setConferindo] = useState(false)
   // marcações feitas agora, para a tela responder antes de o banco confirmar
@@ -251,7 +258,11 @@ function Fatura({
   const mudou = fecha !== fechamentoNormal(cartao, mes)
   const [rotulo, corStatus] = terceiro && status === 'vencida' ? STATUS.fechada : STATUS[status]
   const catMap = Object.fromEntries(categorias.map((c) => [c.id, c]))
-  const aVista = somaFatura(itens.filter((l) => !l.parcelamento_id || !l.parcela_num))
+  const recorrente = somaFatura(itens.filter((l) => l.assinatura_id))
+  const parcelado = somaFatura(itens.filter((l) => l.parcelamento_id && l.parcela_num))
+  const assinaturaDe = (l: Lancamento | null) => assinaturas.find((a) => a.id === l?.assinatura_id)
+  const editandoRec = assinaturaDe(editando)
+  const excluindoRec = assinaturaDe(excluindo)
   const proximas = Array.from({ length: 6 }, (_, i) => deslocaMes(mes, i + 1)).map((m) => ({ m, valor: somaFatura(daFatura(compras, cartao.id, m)) }))
   const maior = Math.max(1, ...proximas.map((p) => p.valor))
 
@@ -316,8 +327,9 @@ function Fatura({
             <dl className="mt-3 grid grid-cols-[1fr_auto] gap-y-1">
               <dt>{fecha < h || (fecha === h && mudou) ? 'Fechou em' : 'Fecha em'}{mudou && (fecha < fechamentoNormal(cartao, mes) ? ' (antecipado)' : ' (alterado)')}</dt><dd className="text-right font-bold tabular-nums">{dataBR(fecha)}</dd>
               <dt>Vence em</dt><dd className="text-right font-bold tabular-nums">{dataBR(vencimentoDa(cartao, mes))}</dd>
-              <dt>À vista</dt><dd className="text-right font-bold tabular-nums">{moeda(aVista)}</dd>
-              <dt>Parcelado</dt><dd className="text-right font-bold tabular-nums">{moeda(total - aVista)}</dd>
+              <dt>À vista</dt><dd className="text-right font-bold tabular-nums">{moeda(total - parcelado - recorrente)}</dd>
+              <dt>Parcelado</dt><dd className="text-right font-bold tabular-nums">{moeda(parcelado)}</dd>
+              {recorrente > 0 && <><dt>Todo mês</dt><dd className="text-right font-bold tabular-nums">{moeda(recorrente)}</dd></>}
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
               {emAberto.length > 0 && <button className="btn-escuro" onClick={() => setTela('pagar')}>Pagar fatura</button>}
@@ -342,6 +354,7 @@ function Fatura({
               ))}
             </section>
           )}
+          <ComprasRecorrentes cartao={cartao} assinaturas={assinaturas} compras={compras} categorias={categorias} onMudou={mudouAlgo} />
         </div>
 
         <section>
@@ -373,13 +386,13 @@ function Fatura({
                         {l.conferido ? <Icone nome="check" /> : <span className="size-5 rounded-[3px] border-2 border-tinta" />}
                       </button>
                     )}
-                    <button className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 text-left" onClick={() => setEditando(l)}>
+                    <button className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 text-left" onClick={() => (setEditando(l), setProximasTambem(false))}>
                       <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{diaMes(l.data_compra!)}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[17px] font-semibold">{l.descricao}</span>
                         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-suave">
-                          <span className={`rounded-[3px] px-1.5 font-semibold text-tinta ${parcelada ? 'bg-ceu' : 'bg-nevoa'}`}>
-                            {l.tipo === 'entrada' ? 'Estorno' : parcelada ? `Parcela ${l.parcela_num} de ${totalParcelas[l.parcelamento_id!] ?? '?'}` : 'À vista'}
+                          <span className={`rounded-[3px] px-1.5 font-semibold text-tinta ${parcelada ? 'bg-ceu' : l.assinatura_id ? 'bg-claro' : 'bg-nevoa'}`}>
+                            {l.tipo === 'entrada' ? 'Estorno' : parcelada ? `Parcela ${l.parcela_num} de ${totalParcelas[l.parcelamento_id!] ?? '?'}` : l.assinatura_id ? 'Todo mês' : 'À vista'}
                           </span>
                           {cat && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: cat.cor }} />{cat.nome}</span>}
                           {l.valor_compra != null && <span>{conferindo ? `Dividida, sua parte ${moeda(l.valor)}` : `Dividida, metade de ${moeda(l.valor_compra)}`}</span>}
@@ -401,15 +414,26 @@ function Fatura({
 
       {(tela === 'nova' || editando) && (
         <Modal titulo={editando ? 'Editar compra' : `Lançar no ${cartao.nome}`} onClose={() => (setTela(null), setEditando(null))}>
-          <CompraForm
-            cartao={cartao}
-            mes={mes}
-            inicial={editando ?? undefined}
-            categorias={categorias}
-            alterados={alterados}
-            onMudou={mudouAlgo}
-            onFechar={() => (setTela(null), setEditando(null))}
-          />
+          {editandoRec && (
+            <div className="mb-4 grid grid-cols-2 gap-2" role="group" aria-label="O que mudar">
+              {([[false, 'Só esta'], [true, 'Esta e as próximas']] as [boolean, string][]).map(([p, l]) => (
+                <button key={l} type="button" aria-pressed={proximasTambem === p} onClick={() => setProximasTambem(p)} className={`btn px-2 ${proximasTambem === p ? 'bg-tinta text-white' : 'bg-nevoa hover:bg-claro'}`}>{l}</button>
+              ))}
+            </div>
+          )}
+          {editando && editandoRec && proximasTambem ? (
+            <AssinaturaForm assinatura={editandoRec} cobranca={editando} cartao={cartao} categorias={categorias} onPronto={pronto} />
+          ) : (
+            <CompraForm
+              cartao={cartao}
+              mes={mes}
+              inicial={editando ?? undefined}
+              categorias={categorias}
+              alterados={alterados}
+              onMudou={mudouAlgo}
+              onFechar={() => (setTela(null), setEditando(null))}
+            />
+          )}
         </Modal>
       )}
       {tela === 'pagar' && (
@@ -425,10 +449,12 @@ function Fatura({
       {excluindo && (
         <Modal titulo={`Excluir ${excluindo.descricao}?`} onClose={() => setExcluindo(null)}>
           {excluindo.parcelamento_id && <p>Esta é a parcela {excluindo.parcela_num}. Excluir a compra inteira apaga todas as parcelas, inclusive as já pagas.</p>}
+          {excluindoRec && <p>Ela se repete todo mês. Cancelar apaga esta cobrança e as próximas; as anteriores ficam nas faturas.</p>}
           <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <button className="btn-danger" onClick={() => acao(() => excluirLancamento(excluindo.id))}>{excluindo.parcelamento_id ? 'Só esta parcela' : 'Excluir'}</button>
+            <button className="btn-danger" onClick={() => acao(() => excluirLancamento(excluindo.id))}>{excluindo.parcelamento_id ? 'Só esta parcela' : excluindoRec ? 'Só esta cobrança' : 'Excluir'}</button>
+            {excluindoRec && <button className="btn-danger" onClick={() => acao(() => cancelarAssinatura(excluindoRec.id, excluindo.data_compra!))}>Esta e as próximas</button>}
             {excluindo.parcelamento_id && <button className="btn-danger" onClick={() => acao(() => excluirParcelamento(excluindo.parcelamento_id!))}>A compra inteira</button>}
-            <button className="btn-ghost" onClick={() => setExcluindo(null)}>Cancelar</button>
+            <button className="btn-ghost" onClick={() => setExcluindo(null)}>Voltar</button>
           </div>
         </Modal>
       )}

@@ -2,10 +2,12 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
 import { deslocaMes, divideParcelas, hoje, metade, moeda, nomeMes, parseValor } from '../../../lib/format'
 import { excluirLancamento } from '../api'
-import { criarCompra, editarCompra } from '../cartoes'
+import { criarAssinatura, criarCompra, editarCompra } from '../cartoes'
 import { faturaAberta, faturaDaCompra, fechamentoDa, type Cartao } from '../faturas'
 import type { Categoria, FechamentoAlterado, Lancamento } from '../types'
 import { Divisao } from './Divisao'
+
+type Forma = 'avista' | 'parcelado' | 'recorrente'
 
 const inteiro = (s: string, min: number, max: number) => {
   const n = Number(s)
@@ -39,7 +41,7 @@ export function CompraForm({
   const [valor, setValor] = useState(inicial ? (inicial.valor_compra ?? inicial.valor).toFixed(2).replace('.', ',') : '')
   const dataPadrao = fecha < h ? fecha : h
   const [data, setData] = useState(inicial?.data_compra ?? dataPadrao)
-  const [parcelado, setParcelado] = useState(inicial?.parcelamento_id != null)
+  const [forma, setForma] = useState<Forma>(inicial?.parcelamento_id ? 'parcelado' : 'avista')
   const [valorEh, setValorEh] = useState<'parcela' | 'total'>('parcela')
   const [n, setN] = useState('2')
   const [k, setK] = useState('1')
@@ -55,12 +57,16 @@ export function CompraForm({
   const campoDescricao = useRef<HTMLInputElement>(null)
 
   const editandoParcela = inicial?.parcelamento_id != null
-  const novoParcelado = parcelado && !editandoParcela
+  const novoParcelado = forma === 'parcelado' && !editandoParcela
+  const recorrente = forma === 'recorrente'
+  const formas: [Forma, string][] = [['avista', 'À vista'], ['parcelado', 'Parcelado']]
+  // o que já foi pago não vira recorrente: a cobrança nova nasceria em aberto
+  if (!inicial?.data_pagamento || cartao.de_terceiro) formas.push(['recorrente', 'Todo mês'])
   const v = parseValor(valor)
   const total = inteiro(n, 2, 360)
   const primeira = total ? inteiro(k, 1, total) : null
   const calculada = data ? deslocaMes(data === h ? aberta : faturaDaCompra(cartao, data, alterados), novoParcelado && primeira ? primeira - 1 : 0) : mes
-  const fatura = faturaManual ?? calculada
+  const fatura = recorrente ? calculada : (faturaManual ?? calculada)
   const parcelar = (x: number) => (v > 0 && total ? (valorEh === 'total' ? divideParcelas(x, total) : Array.from({ length: total }, () => x)) : null)
   const minha = dividida ? metade(v) : v
   const todas = parcelar(minha)
@@ -87,7 +93,18 @@ export function CompraForm({
         data_compra: data,
         fatura,
       }
-      if (inicial && !novoParcelado) {
+      if (recorrente) {
+        await criarAssinatura({
+          conta_id: cartao.id,
+          descricao: comum.descricao,
+          valor: v,
+          dividida,
+          categoria_id: comum.categoria_id,
+          observacao: comum.observacao,
+          data_inicio: data,
+        })
+        if (inicial) await excluirLancamento(inicial.id)
+      } else if (inicial && !novoParcelado) {
         await editarCompra(inicial, { ...comum, valor: minha, valor_compra: dividida ? v : null })
       } else {
         await criarCompra({
@@ -101,11 +118,11 @@ export function CompraForm({
       }
       onMudou()
       if (!outra) return onFechar()
-      setAviso(`${descricao.trim()} lançado na fatura de ${nomeMes(fatura).toLowerCase()}.`)
+      setAviso(`${descricao.trim()} ${recorrente ? 'entra todo mês a partir da' : 'lançado na'} fatura de ${nomeMes(fatura).toLowerCase()}.`)
       setDescricao('')
       setValor('')
-      if (parcelado) setData(dataPadrao) // parcelada costuma ter data antiga; não repete na próxima
-      setParcelado(false)
+      if (forma !== 'avista') setData(dataPadrao) // parcelada ou recorrente costuma ter data antiga; não repete na próxima
+      setForma('avista')
       setValorEh('parcela')
       setN('2')
       setK('1')
@@ -131,15 +148,15 @@ export function CompraForm({
         <input ref={campoDescricao} className="input" value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Ex.: Supermercado" autoFocus />
       </label>
 
-      {!editandoParcela && (
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Forma de pagamento">
-          {([[false, 'À vista'], [true, 'Parcelado']] as [boolean, string][]).map(([p, l]) => (
+      {!editandoParcela && !inicial?.assinatura_id && (
+        <div className={`grid gap-2 ${formas.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`} role="group" aria-label="Forma de pagamento">
+          {formas.map(([f, l]) => (
             <button
               type="button"
               key={l}
-              aria-pressed={parcelado === p}
-              onClick={() => (setParcelado(p), inicial || setFaturaManual(padrao))}
-              className={`btn ${parcelado === p ? 'bg-tinta text-white' : 'bg-nevoa hover:bg-claro'}`}
+              aria-pressed={forma === f}
+              onClick={() => (setForma(f), f === 'recorrente' && setEstorno(false), inicial || setFaturaManual(padrao))}
+              className={`btn px-2 ${forma === f ? 'bg-tinta text-white' : 'bg-nevoa hover:bg-claro'}`}
             >
               {l}
             </button>
@@ -149,11 +166,11 @@ export function CompraForm({
 
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
-          <span className="label">{novoParcelado ? (valorEh === 'total' ? 'Valor total' : 'Valor da parcela') : 'Valor'} (R$)</span>
+          <span className="label">{novoParcelado ? (valorEh === 'total' ? 'Valor total' : 'Valor da parcela') : recorrente ? 'Valor por mês' : 'Valor'} (R$)</span>
           <input className="input" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" />
         </label>
         <label className="block">
-          <span className="label">Data da compra</span>
+          <span className="label">{recorrente ? 'Primeira cobrança' : 'Data da compra'}</span>
           <input className="input" type="date" value={data} onChange={(e) => (setData(e.target.value), inicial || setFaturaManual(null))} required />
         </label>
       </div>
@@ -187,13 +204,22 @@ export function CompraForm({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <label className="block">
-          <span className="label">Fatura</span>
-          <select className="input" value={fatura} onChange={(e) => setFaturaManual(e.target.value)}>
-            {[...opcoes].sort().map((m) => <option key={m} value={m}>{nomeMes(m)}</option>)}
-          </select>
-        </label>
+      {recorrente && data && (
+        <p className="rounded bg-nevoa p-3 text-sm">
+          Entra todo dia {Number(data.slice(8))}, a partir da fatura de {nomeMes(fatura).toLowerCase()}, sem data para acabar.
+          {fatura < aberta && <strong> Isso inclui faturas que já fecharam.</strong>} Para mudar o valor ou cancelar, toque nela na fatura.
+        </p>
+      )}
+
+      <div className={recorrente ? '' : 'grid grid-cols-2 gap-3'}>
+        {!recorrente && (
+          <label className="block">
+            <span className="label">Fatura</span>
+            <select className="input" value={fatura} onChange={(e) => setFaturaManual(e.target.value)}>
+              {[...opcoes].sort().map((m) => <option key={m} value={m}>{nomeMes(m)}</option>)}
+            </select>
+          </label>
+        )}
         <label className="block">
           <span className="label">Categoria</span>
           <select className="input" value={catId} onChange={(e) => setCatId(e.target.value)}>
@@ -203,7 +229,7 @@ export function CompraForm({
         </label>
       </div>
 
-      {fatura !== mes && (
+      {!recorrente && fatura !== mes && (
         <p className="rounded bg-manga px-3 py-2 text-sm font-semibold">Vai para a fatura de {nomeMes(fatura).toLowerCase()}, e não para a de {nomeMes(mes).toLowerCase()}, que está na tela.</p>
       )}
 
@@ -211,10 +237,12 @@ export function CompraForm({
         <span className="label">Observação</span>
         <input className="input" value={obs} onChange={(e) => setObs(e.target.value)} />
       </label>
-      <label className="flex min-h-11 items-center gap-2">
-        <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={estorno} onChange={(e) => setEstorno(e.target.checked)} />
-        É um estorno (diminui a fatura)
-      </label>
+      {!recorrente && (
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={estorno} onChange={(e) => setEstorno(e.target.checked)} />
+          É um estorno (diminui a fatura)
+        </label>
+      )}
       {editandoParcela && (
         <p className="text-sm text-suave">Parcela {inicial!.parcela_num}. Valor e fatura mudam só nesta parcela; descrição, data, categoria{cartao.de_terceiro && ', divisão'} e observação mudam em todas.</p>
       )}

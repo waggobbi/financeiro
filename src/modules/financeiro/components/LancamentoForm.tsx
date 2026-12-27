@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
 import { divideParcelas, hoje, metade, moeda, parseValor } from '../../../lib/format'
 import { criarParcelamento, excluirLancamento, salvarLancamento } from '../api'
-import { criarCompra, faturaPara } from '../cartoes'
+import { criarAssinatura, criarCompra, faturaPara } from '../cartoes'
 import { cartaoConfigurado, ehCartao } from '../faturas'
 import type { Categoria, Conta, Lancamento, Tipo } from '../types'
 import { Divisao } from './Divisao'
@@ -44,6 +44,8 @@ export function LancamentoForm({
 
   const conta = contas.find((c) => c.id === contaId)
   const noCartao = conta != null && ehCartao(conta)
+  // no cartão, "todo mês" é uma compra recorrente, sem número de meses
+  const assinatura = noCartao && repetir === 'recorrente'
   const cats = categorias.filter((c) => c.tipo === tipo)
   const v = parseValor(valor)
   const dividida = divididaMarcada && noCartao && conta.de_terceiro
@@ -55,6 +57,7 @@ export function LancamentoForm({
     if (!descricao.trim()) return setErro('Informe uma descrição.')
     if (!(v > 0)) return setErro('Informe um valor maior que zero.')
     if (noCartao && !cartaoConfigurado(conta)) return setErro(`Informe o fechamento e o vencimento do ${conta.nome} em Cartões antes de lançar.`)
+    if (assinatura && tipo === 'entrada') return setErro('Entrada no cartão é um estorno e não se repete. Escolha "Não" em Repetir.')
     setSalvando(true)
     setErro(null)
     try {
@@ -64,7 +67,17 @@ export function LancamentoForm({
         conta_id: contaId || null,
         categoria_id: catId || null,
       }
-      if (noCartao && cartaoConfigurado(conta) && repetir !== 'recorrente') {
+      if (assinatura) {
+        await criarAssinatura({
+          conta_id: conta.id,
+          descricao: comum.descricao,
+          valor: v,
+          dividida,
+          categoria_id: comum.categoria_id,
+          observacao: obs || null,
+          data_inicio: venc,
+        })
+      } else if (noCartao && cartaoConfigurado(conta)) {
         await criarCompra({
           ...comum,
           conta_id: conta.id,
@@ -82,7 +95,6 @@ export function LancamentoForm({
           modo: repetir,
           valor_total: repetir === 'parcelado' ? minha : minha * parcelas,
           valor_parcela: repetir === 'recorrente' ? minha : undefined,
-          valor_compra: dividida ? v : null,
           num_parcelas: parcelas,
           data_primeira: venc,
           observacao: obs || null,
@@ -131,7 +143,7 @@ export function LancamentoForm({
           <input className="input" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" />
         </label>
         <label className="block">
-          <span className="label">{noCartao ? 'Data da compra' : repetir === 'nao' ? 'Vencimento' : '1º vencimento'}</span>
+          <span className="label">{assinatura ? 'Primeira cobrança' : noCartao ? 'Data da compra' : repetir === 'nao' ? 'Vencimento' : '1º vencimento'}</span>
           <input className="input" type="date" value={venc} onChange={(e) => setVenc(e.target.value)} required />
         </label>
       </div>
@@ -146,7 +158,8 @@ export function LancamentoForm({
               </button>
             ))}
           </div>
-          {repetir !== 'nao' && (
+          {assinatura && <p className="mt-3 text-sm">Entra na fatura todo mês, sem data para acabar. Para mudar o valor ou cancelar, vá em Cartões, “Compras recorrentes”.</p>}
+          {repetir !== 'nao' && !assinatura && (
             <div className="mt-3 flex items-center gap-2">
               <input aria-label="Número de parcelas" className="input w-20" type="number" min={1} max={360} value={n} onChange={(e) => setN(e.target.value)} />
               <span>

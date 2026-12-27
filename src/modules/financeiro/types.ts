@@ -53,6 +53,22 @@ export type Lancamento = {
   valor_pago: number
   /** já conferida com a fatura do banco */
   conferido: boolean
+  /** cobrança de uma compra recorrente */
+  assinatura_id: string | null
+}
+
+/** Compra que se repete todo mês no cartão, sem data para acabar. O banco lança as cobranças. */
+export type Assinatura = {
+  id: string
+  conta_id: string
+  descricao: string
+  /** valor cheio, mesmo quando dividida */
+  valor: number
+  dividida: boolean
+  categoria_id: string | null
+  observacao: string | null
+  dia: number
+  data_inicio: string
 }
 
 export type Parcelamento = {
