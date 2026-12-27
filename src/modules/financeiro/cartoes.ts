@@ -1,7 +1,7 @@
-import { deslocaMes, hoje } from '../../lib/format'
+import { deslocaMes, hoje, metade } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
 import { faturaAberta, faturaDaCompra, type Cartao } from './faturas'
-import type { FechamentoAlterado, Lancamento, Tipo } from './types'
+import type { FechamentoAlterado, Lancamento, PagamentoCartao, Tipo } from './types'
 
 function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -19,7 +19,7 @@ export async function listarComprasCartao(): Promise<Lancamento[]> {
     const d = ok(
       await supabase.from('fin_lancamentos').select('*').not('fatura', 'is', null).order('data_compra').order('created_at').order('id').range(i, i + 999),
     ) as Lancamento[]
-    todas.push(...d.map((l) => ({ ...l, valor: Number(l.valor) })))
+    todas.push(...d.map((l) => ({ ...l, valor: Number(l.valor), valor_compra: l.valor_compra == null ? null : Number(l.valor_compra), valor_pago: Number(l.valor_pago) })))
     if (d.length < 1000) return todas
   }
 }
@@ -35,6 +35,8 @@ export type NovaCompra = {
   fatura: string
   /** valor de cada parcela lançada; uma só = à vista */
   valores: number[]
+  /** valor cheio de cada parcela, quando a compra é dividida */
+  valoresCompra: number[] | null
   /** quando parcelado: total de parcelas da compra e número da primeira lançada (3 = começa em 3/10) */
   parcelado: { total: number; primeira: number; valorTotal: number } | null
 }
@@ -65,6 +67,7 @@ export async function criarCompra(c: NovaCompra) {
       tipo: c.tipo,
       descricao: c.descricao,
       valor,
+      valor_compra: c.valoresCompra?.[i] ?? null,
       data_compra: c.data_compra,
       data_vencimento: c.data_compra, // o banco troca pelo vencimento da fatura
       fatura: `${deslocaMes(c.fatura, i)}-01`,
@@ -117,12 +120,52 @@ export async function faturaPara(c: Cartao, data: string) {
 /** Edita uma compra. Em compra parcelada, descrição, categoria e observação valem para todas as parcelas. */
 export async function editarCompra(
   l: Lancamento,
-  m: Pick<Lancamento, 'tipo' | 'descricao' | 'categoria_id' | 'observacao' | 'valor'> & { data_compra: string; fatura: string },
+  m: Pick<Lancamento, 'tipo' | 'descricao' | 'categoria_id' | 'observacao' | 'valor' | 'valor_compra'> & { data_compra: string; fatura: string },
 ) {
-  ok(await supabase.from('fin_lancamentos').update({ ...m, fatura: `${m.fatura}-01` }).eq('id', l.id))
+  // mudou o valor: precisa conferir de novo
+  const conferido = l.conferido && (m.valor_compra ?? m.valor) === (l.valor_compra ?? l.valor)
+  ok(await supabase.from('fin_lancamentos').update({ ...m, conferido, fatura: `${m.fatura}-01` }).eq('id', l.id))
   if (l.parcelamento_id) {
     const { descricao, categoria_id, observacao, data_compra } = m
     ok(await supabase.from('fin_lancamentos').update({ descricao, categoria_id, observacao, data_compra }).eq('parcelamento_id', l.parcelamento_id))
     ok(await supabase.from('fin_parcelamentos').update({ descricao, categoria_id, data_primeira: data_compra }).eq('id', l.parcelamento_id))
+    if ((m.valor_compra != null) !== (l.valor_compra != null)) await dividirParcelas(l.parcelamento_id, m.valor_compra != null)
   }
+}
+
+/** Passa todas as parcelas de uma compra de "só minha" para "dividida", ou o contrário. */
+async function dividirParcelas(parcelamentoId: string, dividida: boolean) {
+  const parcelas = ok(
+    await supabase.from('fin_lancamentos').select('id, valor, valor_compra').eq('parcelamento_id', parcelamentoId),
+  ) as Pick<Lancamento, 'id' | 'valor' | 'valor_compra'>[]
+  for (const p of parcelas) {
+    if ((p.valor_compra != null) === dividida) continue
+    const cheio = Number(p.valor_compra ?? p.valor)
+    ok(await supabase.from('fin_lancamentos').update({ valor: dividida ? metade(cheio) : cheio, valor_compra: dividida ? cheio : null }).eq('id', p.id))
+  }
+  const { valor_total } = ok(await supabase.from('fin_parcelamentos').select('valor_total').eq('id', parcelamentoId).single()) as { valor_total: number }
+  ok(await supabase.from('fin_parcelamentos').update({ valor_total: dividida ? metade(Number(valor_total)) : Number(valor_total) * 2 }).eq('id', parcelamentoId))
+}
+
+/** Marca ou desmarca a compra como conferida com a fatura do banco. */
+export async function marcarConferida(id: string, conferido: boolean) {
+  ok(await supabase.from('fin_lancamentos').update({ conferido }).eq('id', id))
+}
+
+export async function listarPagamentos(): Promise<PagamentoCartao[]> {
+  const todos: PagamentoCartao[] = []
+  for (let i = 0; ; i += 1000) {
+    const d = ok(
+      await supabase.from('fin_pagamentos_cartao').select('*').order('data', { ascending: false }).order('created_at', { ascending: false }).order('id').range(i, i + 999),
+    ) as PagamentoCartao[]
+    todos.push(...d.map((p) => ({ ...p, valor: Number(p.valor) })))
+    if (d.length < 1000) return todos
+  }
+}
+export async function salvarPagamento(p: Omit<PagamentoCartao, 'id'> & { id?: string }) {
+  if (p.id) ok(await supabase.from('fin_pagamentos_cartao').update(p).eq('id', p.id))
+  else ok(await supabase.from('fin_pagamentos_cartao').insert(p))
+}
+export async function excluirPagamento(id: string) {
+  ok(await supabase.from('fin_pagamentos_cartao').delete().eq('id', id))
 }

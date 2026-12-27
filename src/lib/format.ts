@@ -55,6 +55,9 @@ export function divideParcelas(total: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => (base + (i === 0 ? resto : 0)) / 100)
 }
 
+/** Metade em centavos; o centavo que sobra fica na sua parte. */
+export const metade = (v: number) => Math.round(Math.round(v * 100) / 2) / 100
+
 /** Aceita "1.234,56", "1234,56" ou "1234.56". */
 export function parseValor(s: string): number {
   const t = s.trim().replace(/\s|R\$/g, '')

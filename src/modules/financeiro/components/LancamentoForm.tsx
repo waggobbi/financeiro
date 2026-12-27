@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
-import { divideParcelas, hoje, moeda, parseValor } from '../../../lib/format'
+import { divideParcelas, hoje, metade, moeda, parseValor } from '../../../lib/format'
 import { criarParcelamento, excluirLancamento, salvarLancamento } from '../api'
 import { criarCompra, faturaPara } from '../cartoes'
 import { cartaoConfigurado, ehCartao } from '../faturas'
 import type { Categoria, Conta, Lancamento, Tipo } from '../types'
+import { Divisao } from './Divisao'
 
 type Repetir = 'nao' | 'parcelado' | 'recorrente'
 
@@ -37,6 +38,7 @@ export function LancamentoForm({
   const [obs, setObs] = useState(inicial?.observacao ?? '')
   const [repetir, setRepetir] = useState<Repetir>(repetirInicial)
   const [n, setN] = useState('12')
+  const [divididaMarcada, setDividida] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
 
@@ -44,6 +46,8 @@ export function LancamentoForm({
   const noCartao = conta != null && ehCartao(conta)
   const cats = categorias.filter((c) => c.tipo === tipo)
   const v = parseValor(valor)
+  const dividida = divididaMarcada && noCartao && conta.de_terceiro
+  const minha = dividida ? metade(v) : v
   const parcelas = Math.max(1, Math.min(360, Number(n) || 1))
 
   async function enviar(e: FormEvent) {
@@ -67,16 +71,18 @@ export function LancamentoForm({
           observacao: obs || null,
           data_compra: venc,
           fatura: await faturaPara(conta, venc),
-          valores: repetir === 'parcelado' ? divideParcelas(v, parcelas) : [v],
-          parcelado: repetir === 'parcelado' ? { total: parcelas, primeira: 1, valorTotal: v } : null,
+          valores: repetir === 'parcelado' ? divideParcelas(minha, parcelas) : [minha],
+          valoresCompra: dividida ? (repetir === 'parcelado' ? divideParcelas(v, parcelas) : [v]) : null,
+          parcelado: repetir === 'parcelado' ? { total: parcelas, primeira: 1, valorTotal: minha } : null,
         })
         if (inicial) await excluirLancamento(inicial.id)
       } else if (!editando && repetir !== 'nao') {
         await criarParcelamento({
           ...comum,
           modo: repetir,
-          valor_total: repetir === 'parcelado' ? v : v * parcelas,
-          valor_parcela: repetir === 'recorrente' ? v : undefined,
+          valor_total: repetir === 'parcelado' ? minha : minha * parcelas,
+          valor_parcela: repetir === 'recorrente' ? minha : undefined,
+          valor_compra: dividida ? v : null,
           num_parcelas: parcelas,
           data_primeira: venc,
           observacao: obs || null,
@@ -174,6 +180,7 @@ export function LancamentoForm({
         </label>
       </div>
 
+      {noCartao && conta.de_terceiro && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
       {noCartao && <p className="text-sm text-suave">Entra na fatura do cartão conforme a data da compra.</p>}
       {!noCartao && (editando || repetir === 'nao') && (
         <div className="flex flex-wrap items-center gap-3">

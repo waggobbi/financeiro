@@ -11,6 +11,18 @@ export type Conta = {
   limite: number | null
   dia_fechamento: number | null
   dia_vencimento: number | null
+  /** cartão de outra pessoa: o saldo_inicial negativo é o que já se devia a ela */
+  de_terceiro: boolean
+}
+
+/** Dinheiro pago ao dono de um cartão de outra pessoa. Abate a dívida; não é um gasto novo. */
+export type PagamentoCartao = {
+  id: string
+  conta_id: string | null
+  valor: number
+  data: string
+  conta_pagamento_id: string | null
+  observacao: string | null
 }
 
 /** Fatura que fechou em data diferente da normal. */
@@ -22,6 +34,7 @@ export type Lancamento = {
   id: string
   tipo: Tipo
   descricao: string
+  /** só a sua parte, quando a compra é dividida */
   valor: number
   data_vencimento: string
   data_pagamento: string | null
@@ -34,6 +47,12 @@ export type Lancamento = {
   data_compra: string | null
   fatura: string | null
   conta_pagamento_id: string | null
+  /** valor cheio da compra dividida; nulo = compra só sua */
+  valor_compra: number | null
+  /** em cartão de outra pessoa: quanto os pagamentos já cobriram (calculado no banco) */
+  valor_pago: number
+  /** já conferida com a fatura do banco */
+  conferido: boolean
 }
 
 export type Parcelamento = {

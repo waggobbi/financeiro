@@ -48,7 +48,7 @@ export function ResumoFinanceiro() {
   const { contas, categorias } = cad.dados
   const { mes, saldos, parcelamentos } = dados.dados
   const doMes = agruparFaturas(dados.dados.doMes, contas)
-  const pendentes = agruparFaturas(dados.dados.pendentes, contas).filter((l) => l.tipo === 'saida')
+  const pendentes = agruparFaturas(dados.dados.pendentes, contas, true).filter((l) => l.tipo === 'saida')
   const { fim } = limitesMes(mes)
   const nome = nomeMes(mes).split(' ')[0]
   const entradas = somar(doMes.filter((l) => l.tipo === 'entrada'))

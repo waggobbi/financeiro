@@ -18,7 +18,7 @@ export function APagar() {
   if (erro) return <Corpo><Erro msg={erro} /></Corpo>
   if (!cad.dados || !lanc.dados) return <Carregando />
   const { contas, categorias } = cad.dados
-  const itens = agruparFaturas(lanc.dados, contas).filter((l) => l.tipo === tipo)
+  const itens = agruparFaturas(lanc.dados, contas, true).filter((l) => l.tipo === tipo)
 
   const grupos: [string, Lancamento[], string][] = [
     ['Atrasados', itens.filter((l) => l.data_vencimento < h), 'bg-rosa'],
