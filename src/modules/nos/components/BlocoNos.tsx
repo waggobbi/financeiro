@@ -10,7 +10,7 @@ export function BlocoNos() {
   const grupo = dados?.grupo
   const saldo = dados && grupo ? saldoAgora(dados.gastos, dados.acertos, grupo) : 0
   const aPagar = (dados?.gastos ?? [])
-    .filter((g) => !g.data_pagamento && !g.apagado_em && g.data_vencimento <= somaMeses(hoje(), 1))
+    .filter((g) => !g.cartao_id && !g.data_pagamento && !g.apagado_em && g.data_vencimento <= somaMeses(hoje(), 1))
     .sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento))
   return (
     <section className="flex flex-col rounded bg-claro p-5 sm:p-6">

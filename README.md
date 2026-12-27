@@ -82,6 +82,11 @@ As tabelas `fin_*` continuam só do dono. O módulo Nós (`0011`) guarda o que �
 gravação passa por funções do banco. Cada gasto gera um lançamento com a parte de cada pessoa e, para quem pagou, uma
 transferência com o que adiantou. Rode `npm run teste:privacidade` depois de mexer em qualquer tabela.
 
+Cartão compartilhado (`0012`): o dono tem o cartão normal e a outra pessoa tem um "cartão de outra pessoa", ligados por
+`fin_contas.nos_cartao_id`. A compra fica em `fin_lancamentos` de quem lançou, com `nos_de_quem` (`metade`, `eu`, `outro`
+ou vazio, que é privado). Gatilhos do banco mantêm a linha em `nos_gastos` e uma cópia protegida (`nos_espelho`) no
+financeiro da outra pessoa. Na fatura do dono o valor cheio é `valor_compra`, e `valor` é só a parte dele.
+
 ## Como adicionar um módulo
 1. Crie `src/modules/<nome>/index.tsx` exportando um `HubModule` (nome, páginas, bloco da página Início e rotas).
 2. Registre em `src/modules/registry.ts`.

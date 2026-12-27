@@ -6,8 +6,9 @@ import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
 import type { Grupo } from '../../../lib/grupo'
 import { hoje, moeda, parseValor } from '../../../lib/format'
 import { useCarregar } from '../../financeiro/api'
+import type { DeQuem } from '../../financeiro/types'
 import { CampoDeQuem, Opcoes } from '../components/Campos'
-import { carregarNos, deQuem, encerrarContaCasa, parte, salvarContaCasa, type ContaCasa, type DeQuem } from '../nos'
+import { carregarNos, deQuem, encerrarContaCasa, parte, salvarContaCasa, type ContaCasa } from '../nos'
 
 export function ContasCasa() {
   const nos = useCarregar(carregarNos, [])

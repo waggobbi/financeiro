@@ -1,10 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
-import { deslocaMes, divideParcelas, hoje, metade, moeda, nomeMes, parseValor } from '../../../lib/format'
-import { criarAssinatura, criarCompra, editarCompra } from '../cartoes'
+import { deslocaMes, divideParcelas, hoje, moeda, nomeMes, parseValor } from '../../../lib/format'
+import { CampoCompartilhar } from '../../nos/components/Campos'
+import type { NosDoCartao } from '../../nos/nos'
+import { criarAssinatura, criarCompra, editarCompra, repartir } from '../cartoes'
 import { trocarLancamento, useComprovantes } from '../comprovantes'
 import { faturaAberta, faturaDaCompra, fechamentoDa, semDataDeCompra, vencimentoDa, type Cartao } from '../faturas'
-import type { Categoria, FechamentoAlterado, Lancamento } from '../types'
+import type { Categoria, DeQuem, FechamentoAlterado, Lancamento } from '../types'
 import { CampoComprovantes } from './CampoComprovantes'
 import { CampoEtiquetas } from './CampoEtiquetas'
 import { Divisao } from './Divisao'
@@ -22,6 +24,7 @@ export function CompraForm({
   inicial,
   categorias,
   alterados,
+  nos,
   onMudou,
   onFechar,
 }: {
@@ -31,6 +34,8 @@ export function CompraForm({
   inicial?: Lancamento
   categorias: Categoria[]
   alterados: FechamentoAlterado[]
+  /** cartão compartilhado com outra pessoa */
+  nos: NosDoCartao | null
   onMudou: () => void
   onFechar: () => void
 }) {
@@ -51,6 +56,8 @@ export function CompraForm({
   const [k, setK] = useState('')
   const [catId, setCatId] = useState(inicial?.categoria_id ?? '')
   const [dividida, setDividida] = useState(inicial?.valor_compra != null)
+  const quemPadrao = nos && (cartao.de_terceiro || nos.cartao.aberto) ? 'eu' : null
+  const [quem, setQuem] = useState<DeQuem | null>(inicial ? inicial.nos_de_quem : quemPadrao)
   const [estorno, setEstorno] = useState(inicial?.tipo === 'entrada')
   const [obs, setObs] = useState(inicial?.observacao ?? '')
   const [etiquetas, setEtiquetas] = useState(inicial?.etiquetas ?? [])
@@ -76,9 +83,9 @@ export function CompraForm({
   const calculada = semData || !data ? mes : data === h ? aberta : faturaDaCompra(cartao, data, alterados)
   const fatura = recorrente ? calculada : (faturaManual ?? calculada)
   const parcelar = (x: number) => (v > 0 && total ? (valorEh === 'total' ? divideParcelas(x, total) : Array.from({ length: total }, () => x)) : null)
-  const minha = dividida ? metade(v) : v
-  const todas = parcelar(minha)
-  const cheias = dividida ? parcelar(v) : null
+  const minha = repartir(v, (nos && quem) ?? (dividida && !nos ? 'metade' : 'eu'))
+  const cheias = minha.valor_compra != null ? parcelar(v) : null
+  const todas = parcelar(minha.valor)
   const lancar = todas && primeira ? todas.slice(primeira - 1) : null
   const opcoes = new Set([fatura, calculada, mes, ...Array.from({ length: 5 }, (_, i) => deslocaMes(calculada, i - 2))])
 
@@ -89,7 +96,7 @@ export function CompraForm({
     if (!(v > 0)) return setErro('Informe um valor maior que zero.')
     if (novoParcelado && !total) return setErro('Informe o total de parcelas, de 2 a 360.')
     if (novoParcelado && !primeira) return setErro(`Informe qual parcela está nesta fatura, de 1 a ${total}.`)
-    if (novoParcelado && todas?.some((p) => p <= 0)) return setErro('O valor é pequeno demais para esse número de parcelas.')
+    if (novoParcelado && (cheias ?? todas)?.some((p) => p <= 0)) return setErro('O valor é pequeno demais para esse número de parcelas.')
     setErro(null)
     setSalvando(true)
     try {
@@ -103,6 +110,7 @@ export function CompraForm({
         // sem data, a parcela guarda o vencimento da fatura em que está
         data_compra: semData ? vencimentoDa(cartao, fatura) : data,
         fatura,
+        nos_de_quem: nos ? quem : null,
       }
       if (id) {
         // já salvou antes e só o envio do comprovante falhou
@@ -111,7 +119,8 @@ export function CompraForm({
           conta_id: cartao.id,
           descricao: comum.descricao,
           valor: v,
-          dividida,
+          dividida: minha.valor_compra != null && minha.valor > 0,
+          nos_de_quem: comum.nos_de_quem,
           categoria_id: comum.categoria_id,
           observacao: comum.observacao,
           etiquetas,
@@ -119,16 +128,16 @@ export function CompraForm({
         })
         if (inicial) await trocarLancamento(inicial.id, id)
       } else if (inicial && !novoParcelado) {
-        await editarCompra(inicial, { ...comum, valor: minha, valor_compra: dividida ? v : null }, semData)
+        await editarCompra(inicial, { ...comum, ...minha }, semData)
         id = inicial.id
       } else {
         id = await criarCompra({
           ...comum,
           conta_id: cartao.id,
           vencimentos: antiga ? lancar!.map((_, i) => vencimentoDa(cartao, deslocaMes(fatura, i))) : undefined,
-          valores: novoParcelado ? lancar! : [minha],
-          valoresCompra: dividida ? (novoParcelado ? cheias!.slice(primeira! - 1) : [v]) : null,
-          parcelado: novoParcelado ? { total: total!, primeira: primeira!, valorTotal: Math.round(todas!.reduce((a, b) => a + b, 0) * 100) / 100 } : null,
+          valores: novoParcelado ? lancar! : [minha.valor],
+          valoresCompra: minha.valor_compra != null ? (novoParcelado ? cheias!.slice(primeira! - 1) : [v]) : null,
+          parcelado: novoParcelado ? { total: total!, primeira: primeira!, valorTotal: Math.round((minha.valor > 0 ? todas! : cheias!).reduce((a, b) => a + b, 0) * 100) / 100 } : null,
         })
         if (inicial) await trocarLancamento(inicial.id, id) // à vista que virou parcelada
       }
@@ -145,6 +154,7 @@ export function CompraForm({
       setK('')
       setCatId('')
       setDividida(false)
+      setQuem(quemPadrao)
       setEstorno(false)
       setObs('')
       setEtiquetas([])
@@ -227,7 +237,7 @@ export function CompraForm({
         )}
       </div>
 
-      {cartao.de_terceiro && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
+      {nos ? <CampoCompartilhar nos={nos} valor={quem} onMudar={setQuem} total={v} jaExiste={inicial != null && inicial.nos_de_quem == null} /> : cartao.de_terceiro && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
 
       {novoParcelado && (
         <div className="space-y-2 rounded bg-nevoa p-3">
@@ -237,7 +247,7 @@ export function CompraForm({
           </label>
           {todas && lancar && (
             <p className="text-sm">
-              {dividida && 'Sua parte: '}{total}x de {moeda(todas[total! - 1])}, total {moeda(todas.reduce((a, b) => a + b, 0))}.{' '}
+              {cheias && 'Sua parte: '}{total}x de {moeda(todas[total! - 1])}, total {moeda(todas.reduce((a, b) => a + b, 0))}.{' '}
               {lancar.length === 1
                 ? `Só a última parcela entra, em ${nomeMes(fatura).toLowerCase()}.`
                 : `Parcelas ${primeira} a ${total} entram de ${nomeMes(fatura).toLowerCase()} a ${nomeMes(deslocaMes(fatura, lancar.length - 1)).toLowerCase()}.`}
@@ -288,7 +298,7 @@ export function CompraForm({
         </label>
       )}
       {editandoParcela && (
-        <p className="text-sm text-suave">Parcela {inicial!.parcela_num}. Valor e fatura mudam só nesta parcela; descrição, {!semData && 'data, '}categoria{cartao.de_terceiro && ', divisão'}, observação e etiquetas mudam em todas.</p>
+        <p className="text-sm text-suave">Parcela {inicial!.parcela_num}. Valor e fatura mudam só nesta parcela; descrição, {!semData && 'data, '}categoria{(cartao.de_terceiro || nos) && ', divisão'}, observação e etiquetas mudam em todas.</p>
       )}
       <div className="flex flex-wrap justify-end gap-2 pt-2">
         {!inicial && <button className="btn-ghost" value="outra" disabled={salvando}>Salvar e lançar outra</button>}

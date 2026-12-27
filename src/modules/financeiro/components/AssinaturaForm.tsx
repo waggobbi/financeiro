@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
 import { dataBR, parseValor } from '../../../lib/format'
 import { mudarAssinatura } from '../cartoes'
+import { CampoCompartilhar } from '../../nos/components/Campos'
+import type { NosDoCartao } from '../../nos/nos'
 import type { Cartao } from '../faturas'
 import type { Assinatura, Categoria, Lancamento } from '../types'
 import { Divisao } from './Divisao'
@@ -13,12 +15,14 @@ export function AssinaturaForm({
   cobranca,
   cartao,
   categorias,
+  nos,
   onPronto,
 }: {
   assinatura: Assinatura
   cobranca: Lancamento
   cartao: Cartao
   categorias: Categoria[]
+  nos: NosDoCartao | null
   onPronto: () => void
 }) {
   const [descricao, setDescricao] = useState(a.descricao)
@@ -26,6 +30,7 @@ export function AssinaturaForm({
   const [dia, setDia] = useState(String(a.dia))
   const [catId, setCatId] = useState(a.categoria_id ?? '')
   const [dividida, setDividida] = useState(a.dividida)
+  const [quem, setQuem] = useState(a.nos_de_quem)
   const [obs, setObs] = useState(a.observacao ?? '')
   const [etiquetas, setEtiquetas] = useState(a.etiquetas)
   const [erro, setErro] = useState<string | null>(null)
@@ -41,7 +46,7 @@ export function AssinaturaForm({
     setErro(null)
     setSalvando(true)
     try {
-      await mudarAssinatura(a.id, cobranca.data_compra!, { descricao: descricao.trim(), valor: v, dividida, categoria_id: catId || null, observacao: obs.trim() || null, dia: d, etiquetas })
+      await mudarAssinatura(a.id, cobranca.data_compra!, { descricao: descricao.trim(), valor: v, dividida: nos ? quem === 'metade' : dividida, nos_de_quem: nos ? quem : null, categoria_id: catId || null, observacao: obs.trim() || null, dia: d, etiquetas })
       onPronto()
     } catch (e) {
       setErro((e as Error).message)
@@ -67,7 +72,7 @@ export function AssinaturaForm({
           <input className="input" type="number" min={1} max={31} value={dia} onChange={(e) => setDia(e.target.value)} />
         </label>
       </div>
-      {cartao.de_terceiro && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
+      {nos ? <CampoCompartilhar nos={nos} valor={quem} onMudar={setQuem} total={v} jaExiste={a.nos_de_quem == null} /> : cartao.de_terceiro && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
       <label className="block">
         <span className="label">Categoria</span>
         <select className="input" value={catId} onChange={(e) => setCatId(e.target.value)}>

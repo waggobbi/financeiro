@@ -27,7 +27,7 @@ export function PagarForm({ cartao, mes, itens, contas, onPronto }: { cartao: Ca
   return (
     <form onSubmit={enviar} className="space-y-3">
       <Erro msg={erro} />
-      <div className="text-[40px] font-extrabold leading-none tracking-tight">{moeda(somaFatura(itens.filter((l) => !l.data_pagamento)))}</div>
+      <div className="text-[40px] font-extrabold leading-none tracking-tight">{moeda(somaFatura(itens.filter((l) => !l.data_pagamento), true))}</div>
       <label className="block">
         <span className="label">Pago em</span>
         <input className="input" type="date" value={data} onChange={(e) => setData(e.target.value)} required />
@@ -92,7 +92,7 @@ export function FechamentoForm({
       </label>
       <p className="rounded bg-nevoa p-3 text-sm">
         Compras feitas depois dessa data entram na próxima fatura.
-        {saem.length > 0 && ` ${saem.length === 1 ? 'Uma compra já lançada vai' : `${saem.length} compras já lançadas vão`} para lá (${moeda(somaFatura(saem))}).`}
+        {saem.length > 0 && ` ${saem.length === 1 ? 'Uma compra já lançada vai' : `${saem.length} compras já lançadas vão`} para lá (${moeda(somaFatura(saem, !cartao.de_terceiro))}).`}
       </p>
       <div className="flex flex-wrap justify-end gap-2 pt-2">
         {atual !== normal && <button type="button" className="btn-ghost" disabled={salvando} onClick={() => gravar(null)}>Voltar para {dataBR(normal)}</button>}

@@ -23,6 +23,9 @@ export function CartaoForm({
   const [ativo, setAtivo] = useState(inicial.ativo ?? true)
   const [terceiro, setTerceiro] = useState(inicial.de_terceiro ?? false)
   const [divida, setDivida] = useState(inicial.de_terceiro && inicial.saldo_inicial ? (-inicial.saldo_inicial).toFixed(2).replace('.', ',') : '')
+  // cartão dos dois: o tipo não muda, e no cartão do outro só o dono mexe nos dias e no limite
+  const doNos = inicial.nos_cartao_id != null
+  const soVejo = doNos && terceiro
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
 
@@ -51,7 +54,7 @@ export function CartaoForm({
         tipo: 'cartao_credito',
         cor,
         ativo,
-        limite: lim,
+        limite: soVejo ? inicial.limite : lim,
         dia_fechamento: Number(fecha),
         dia_vencimento: Number(vence),
         de_terceiro: terceiro,
@@ -71,25 +74,28 @@ export function CartaoForm({
         <span className="label">Nome do cartão</span>
         <input className="input" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Nubank" autoFocus={!inicial.id} />
       </label>
-      <label className="flex min-h-11 items-center gap-2">
-        <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={terceiro} onChange={(e) => setTerceiro(e.target.checked)} />
-        É de outra pessoa, e eu pago a ela
-      </label>
+      {!doNos && (
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={terceiro} onChange={(e) => setTerceiro(e.target.checked)} />
+          É de outra pessoa, e eu pago a ela
+        </label>
+      )}
+      {soVejo && <p className="text-sm text-suave">Este cartão é compartilhado com você. Fechamento, vencimento e limite acompanham o do dono.</p>}
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
           <span className="label">Dia do fechamento</span>
-          <input className="input" inputMode="numeric" maxLength={2} value={fecha} onChange={(e) => setFecha(e.target.value)} placeholder="Ex.: 25" />
+          <input className="input" inputMode="numeric" maxLength={2} value={fecha} disabled={soVejo} onChange={(e) => setFecha(e.target.value)} placeholder="Ex.: 25" />
         </label>
         <label className="block">
           <span className="label">Dia do vencimento</span>
-          <input className="input" inputMode="numeric" maxLength={2} value={vence} onChange={(e) => setVence(e.target.value)} placeholder="Ex.: 5" />
+          <input className="input" inputMode="numeric" maxLength={2} value={vence} disabled={soVejo} onChange={(e) => setVence(e.target.value)} placeholder="Ex.: 5" />
         </label>
       </div>
       <p className="rounded bg-nevoa p-3 text-sm">
         {exemplo ?? 'Compras feitas até o dia do fechamento, inclusive, entram na fatura.'}
         {exemplo && ' Se no seu banco a compra do próprio dia do fechamento já vai para a próxima, informe o dia anterior.'}
       </p>
-      {terceiro ? (
+      {soVejo ? null : terceiro ? (
         <label className="block">
           <span className="label">Quanto você já devia antes (R$), opcional</span>
           <input className="input" inputMode="decimal" value={divida} onChange={(e) => setDivida(e.target.value)} placeholder="0,00" />

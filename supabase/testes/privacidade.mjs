@@ -65,7 +65,7 @@ da.linhas.fin_email_envios = ok(await chefe.from('fin_email_envios').insert({ us
 
 // 1. toda tabela e view publicada pela API: a Bia só vê o que é dela, e quem não entrou não vê nada
 const api = await (await fetch(`${URL_API}/rest/v1/`, { headers: { apikey: env.SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SERVICE_ROLE_KEY}` } })).json()
-const DO_HUB = ['hub_admins', 'hub_email_remetente', 'hub_grupos', 'hub_membros', 'hub_convites', 'nos_gastos', 'nos_contas_casa', 'nos_acertos'] // testadas à parte, nos itens 5 a 7
+const DO_HUB = ['hub_admins', 'hub_email_remetente', 'hub_grupos', 'hub_membros', 'hub_convites', 'nos_gastos', 'nos_contas_casa', 'nos_acertos', 'nos_cartoes'] // testadas à parte, nos itens 5 a 9
 const tabelas = Object.keys(api.definitions)
 conferir(tabelas.length > 10, 'a lista de tabelas da API veio vazia')
 const visitante = createClient(URL_API, env.PUBLISHABLE_KEY ?? env.ANON_KEY, semSessao)
@@ -268,6 +268,146 @@ await caio.c.from('compras_listas').update({ nome: 'x', grupo_id: null }).eq('id
 await caio.c.from('compras_listas').delete().eq('id', dosDois.id)
 const intacta = ok(await ana.c.from('compras_listas').select('*').eq('id', dosDois.id), 'lista')[0]
 conferir(intacta?.nome === 'Mercado' && intacta.grupo_id === grupo, 'o Caio mudou ou apagou a lista da Ana')
+// 9. cartões dos dois: o Caio é o dono; a Ana já tinha as compras em um "cartão de outra pessoa"
+const um = async (c, t, filtro, oque) => ok(await c.from(t).select('*').match(filtro).single(), oque)
+const doCaio = ok(await caio.c.from('fin_contas').insert({ nome: 'Cartão do Caio', tipo: 'cartao_credito', dia_fechamento: 3, dia_vencimento: 10, limite: 5000 }).select().single(), 'cartão do Caio')
+const bancoCaio = ok(await caio.c.from('fin_contas').insert({ nome: 'Banco do Caio', tipo: 'corrente', saldo_inicial: 1000 }).select().single(), 'banco do Caio')
+const compra = (conta, descricao, valor, resto = {}) => ({ tipo: 'saida', descricao, valor, data_compra: hojeBR, data_vencimento: hojeBR, conta_id: conta, ...resto })
+const lancar = async (p, linha) => ok(await p.c.from('fin_lancamentos').insert(linha).select().single(), linha.descricao)
+await lancar(caio, compra(doCaio.id, 'Presente secreto', 70))
+const ontem = new Date(Date.parse(hojeBR) - 864e5).toISOString().slice(0, 10)
+const jantar = await lancar(ana, compra(da.cartao.id, 'Jantar', 50.01, { valor_compra: 100.01, observacao: 'segredo', categoria_id: da.categoria.id }))
+const segredoAna = await lancar(ana, compra(da.cartao.id, 'Surpresa', 40))
+const parcAna = ok(await ana.c.from('fin_parcelamentos').insert({ descricao: 'Sofá', valor_total: 100, num_parcelas: 4, data_primeira: hojeBR, conta_id: da.cartao.id }).select().single(), 'sofá')
+const mesDe = (d, n) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1 + n, 1)).toISOString().slice(0, 10)
+for (let i = 0; i < 4; i++) await lancar(ana, compra(da.cartao.id, 'Sofá', 25, { valor_compra: 50, fatura: mesDe(jantar.fatura, i), parcelamento_id: parcAna.id, parcela_num: i + 1 }))
+
+await nega('a Bia compartilhou o cartão do Caio', bia.c.rpc('nos_compartilhar_cartao', { p_conta: doCaio.id, p_aberto: true }))
+await nega('a Ana compartilhou o cartão do Caio', ana.c.rpc('nos_compartilhar_cartao', { p_conta: doCaio.id, p_aberto: true }))
+ok(await caio.c.rpc('nos_compartilhar_cartao', { p_conta: doCaio.id, p_aberto: false }), 'compartilhar')
+const cartao = ok(await ana.c.from('nos_cartoes').select('*').single(), 'cartão dos dois')
+conferir(cartao.limite === null, 'a Ana vê o limite de um cartão que não foi aberto')
+conferir(ok(await ana.c.from('nos_gastos').select('id').not('cartao_id', 'is', null), 'gastos').length === 0, 'compartilhar mostrou compra que não foi marcada')
+conferir(ok(await bia.c.from('nos_cartoes').select('*'), 'nos_cartoes').length === 0, 'nos_cartoes: a Bia vê o cartão dos dois')
+await nega('nos_cartoes: gravação direta', caio.c.from('nos_cartoes').update({ limite: 1 }).eq('id', cartao.id))
+for (const [quem, p, conta] of [['a Bia', bia, db.cartao.id], ['o dono', caio, null], ['a Ana, com a conta da Bia,', ana, db.cartao.id]])
+  await nega(`${quem} ligou o cartão`, p.c.rpc('nos_ligar_cartao', { p_cartao: cartao.id, p_conta: conta }))
+const assinaturaAna = da.linhas.fin_assinaturas.id
+const minhasAntes = ok(await ana.c.from('fin_lancamentos').select('id, valor').eq('conta_id', da.cartao.id).order('id'), 'antes')
+ok(await ana.c.rpc('nos_ligar_cartao', { p_cartao: cartao.id, p_conta: da.cartao.id, p_fora: [segredoAna.id] }), 'ligar')
+const minhasDepois = ok(await ana.c.from('fin_lancamentos').select('id, valor').eq('conta_id', da.cartao.id).order('id'), 'depois')
+conferir(JSON.stringify(minhasAntes) === JSON.stringify(minhasDepois), 'ligar mudou a parte da Ana')
+conferir(quase(await saldoAna(), saldoAntes), 'ligar mudou o saldo da Ana')
+conferir(ok(await ana.c.from('fin_pagamentos_cartao').select('*'), 'pagamentos').length === 0 && ok(await caio.c.from('nos_acertos').select('*').eq('valor', 10), 'acertos').length === 1, 'o pagamento antigo não foi para o Nós')
+
+const noCaio = async () => ok(await caio.c.from('fin_lancamentos').select('*').eq('conta_id', doCaio.id), 'fatura do Caio')
+let fatura = await noCaio()
+conferir(!JSON.stringify(fatura).includes('segredo') && !fatura.some((l) => l.descricao === 'Surpresa'), 'o Caio recebeu o que a Ana deixou de fora')
+const jantarCaio = fatura.find((l) => l.descricao === 'Jantar')
+conferir(jantarCaio?.nos_espelho && Number(jantarCaio.valor) === 50 && Number(jantarCaio.valor_compra) === 100.01, 'a parte do Caio não fecha com a da Ana')
+conferir(jantarCaio.categoria_id === null && jantarCaio.observacao === null, 'o Caio recebeu categoria ou observação da Ana')
+conferir(fatura.filter((l) => l.descricao === 'Sofá' && l.nos_parcelas === 4).length === 4, 'as parcelas não chegaram ao Caio')
+const musica = fatura.find((l) => l.descricao === 'Música')
+conferir(musica && Number(musica.valor) === 0 && Number(musica.valor_compra) === 20 && musica.nos_recorrente, 'a compra só da Ana não ficou na fatura do Caio com valor cheio')
+const vistosAna = JSON.stringify(ok(await ana.c.from('nos_gastos').select('*'), 'gastos'))
+conferir(!vistosAna.includes('Presente secreto'), 'a Ana vê a compra privada do Caio')
+
+// o Caio compartilha compras dele: metade, só dele e toda da Ana
+const pizza = await lancar(caio, compra(doCaio.id, 'Pizza', 30, { valor_compra: 60, nos_de_quem: 'metade', observacao: 'segredo' }))
+const livro = await lancar(caio, compra(doCaio.id, 'Livro', 35, { nos_de_quem: 'outro' }))
+conferir(Number(livro.valor) === 0 && Number(livro.valor_compra) === 35, 'compra toda da Ana contou como gasto do Caio')
+const naAna = async (d) => ok(await ana.c.from('fin_lancamentos').select('*').eq('conta_id', da.cartao.id).eq('descricao', d), d)
+const [livroAna] = await naAna('Livro')
+conferir(livroAna && Number(livroAna.valor) === 35 && livroAna.nos_espelho, 'o livro não chegou à Ana')
+conferir((await naAna('Pizza'))[0]?.observacao === null, 'a Ana recebeu a observação do Caio')
+conferir((await naAna('Presente secreto')).length === 0, 'a Ana recebeu a compra privada do Caio')
+
+// só quem lançou corrige; categoria e conferência são livres
+await nega('a Ana mudou o valor do livro', ana.c.from('fin_lancamentos').update({ valor: 1 }).eq('id', livroAna.id))
+await nega('a Ana apagou o livro', ana.c.from('fin_lancamentos').delete().eq('id', livroAna.id))
+await nega('a Ana mudou de quem é o livro', ana.c.from('fin_lancamentos').update({ nos_de_quem: 'outro' }).eq('id', livroAna.id))
+await nega('a Ana marcou a fatura do Caio como paga', ana.c.from('fin_lancamentos').update({ data_pagamento: hojeBR }).eq('id', livroAna.id))
+await nega('o Caio mudou o jantar', caio.c.from('fin_lancamentos').update({ valor_compra: 1 }).eq('id', jantarCaio.id))
+await nega('o Caio apagou o jantar', caio.c.from('fin_lancamentos').delete().eq('id', jantarCaio.id))
+await nega('o Caio se fez passar por quem lançou', caio.c.from('fin_lancamentos').update({ nos_espelho: false }).eq('id', jantarCaio.id))
+await nega('o Caio forjou uma cópia', caio.c.from('fin_lancamentos').insert(compra(doCaio.id, 'x', 1, { nos_espelho: true })))
+await nega('a Bia forjou uma compra do grupo', bia.c.from('fin_lancamentos').insert(compra(db.cartao.id, 'x', 1, { nos_gasto_id: jantarCaio.nos_gasto_id, nos_de_quem: 'metade' })))
+await nega('a Bia pôs o cartão dela no Nós', bia.c.from('fin_contas').update({ nos_cartao_id: cartao.id }).eq('id', db.cartao.id))
+await nega('a Ana mudou os dias do cartão', ana.c.from('fin_contas').update({ dia_fechamento: 20 }).eq('id', da.cartao.id))
+await nega('a Ana mudou o fechamento', ana.c.rpc('fin_mudar_fechamento', { p_conta: da.cartao.id, p_fatura: jantar.fatura, p_data: ontem }))
+await nega('a Ana registrou pagamento por fora do Nós', ana.c.from('fin_pagamentos_cartao').insert({ conta_id: da.cartao.id, valor: 1, data: hojeBR }))
+await nega('o Caio excluiu o cartão dos dois', caio.c.from('fin_contas').delete().eq('id', doCaio.id))
+await nega('a gravação de gasto aceitou compra de cartão', ana.c.rpc('nos_apagar_gasto', { p_id: jantarCaio.nos_gasto_id }))
+await nega('a Ana parou de compartilhar o cartão do Caio', ana.c.rpc('nos_parar_cartao', { p_conta: da.cartao.id }))
+const linhaDoCaio = await um(caio.c, 'fin_lancamentos', { id: pizza.id }, 'pizza')
+for (const [quem, p] of [['a Bia', bia], ['a Ana', ana]]) {
+  await nega(`${quem} gravou em nome do Caio pela função`, p.c.rpc('nos_cartao_gravar', { r: { ...linhaDoCaio, descricao: 'x' } }))
+  await p.c.rpc('nos_cartao_levar', { p_lancamento: pizza.id })
+  await p.c.rpc('nos_apagar_solto', { p_gasto: linhaDoCaio.nos_gasto_id })
+}
+conferir((await naAna('Pizza')).length === 1, 'a pizza sumiu')
+for (const [f, args] of [['nos_cartao_copiar', { r: linhaDoCaio }], ['nos_cartao_apagou', { r: linhaDoCaio }], ['nos_conta_de', { p_cartao: cartao.id, p_membro: cartao.dono }], ['nos_cartao_acompanhar', { p_cartao: cartao.id }], ['nos_entra_em', { p_conta_dono: doCaio.id, p_fatura: jantar.fatura, p_compra: hojeBR, p_recorrente: false }]])
+  await nega(`função ${f} liberada`, ana.c.rpc(f, args))
+ok(await ana.c.from('fin_lancamentos').update({ categoria_id: da.categoria.id, observacao: 'segredo' }).eq('id', livroAna.id), 'categoria da Ana')
+ok(await ana.c.from('fin_lancamentos').update({ conferido: true }).eq('id', livroAna.id), 'conferir')
+conferir((await um(caio.c, 'fin_lancamentos', { id: livro.id }, 'livro')).conferido, 'a conferência da Ana não chegou ao Caio')
+ok(await caio.c.from('fin_lancamentos').update({ conferido: true }).eq('id', jantarCaio.id), 'conferir')
+conferir((await um(ana.c, 'fin_lancamentos', { id: jantar.id }, 'jantar')).conferido, 'a conferência do Caio não chegou à Ana')
+ok(await caio.c.rpc('nos_pedir_correcao', { p_id: jantarCaio.nos_gasto_id, p_mensagem: 'foram 90' }), 'pedir')
+ok(await ana.c.from('fin_lancamentos').update({ valor: 45, valor_compra: 90, observacao: 'segredo' }).eq('id', jantar.id), 'corrigir')
+const jantarNovo = await um(caio.c, 'nos_gastos', { id: jantarCaio.nos_gasto_id }, 'jantar')
+conferir(Number(jantarNovo.valor) === 90 && Number(jantarNovo.valor_anterior) === 100.01 && jantarNovo.correcao === null, 'a correção do jantar não ficou registrada')
+
+// os dias e o fechamento do dono valem para os dois, e as compras mudam de fatura juntas
+const iguais = async (quando) => {
+  const [a, c] = [ok(await ana.c.from('fin_lancamentos').select('nos_gasto_id, fatura, data_vencimento, data_pagamento').eq('conta_id', da.cartao.id).not('nos_gasto_id', 'is', null).order('nos_gasto_id'), 'a'),
+    ok(await caio.c.from('fin_lancamentos').select('nos_gasto_id, fatura, data_vencimento, data_pagamento').eq('conta_id', doCaio.id).not('nos_gasto_id', 'is', null).order('nos_gasto_id'), 'c')]
+  const g = ok(await ana.c.from('nos_gastos').select('id, fatura, data_vencimento, data_pagamento').not('cartao_id', 'is', null).is('apagado_em', null).order('id'), 'g').map(({ id, ...r }) => ({ nos_gasto_id: id, ...r }))
+  conferir(a.length > 10 && JSON.stringify(a) === JSON.stringify(c) && JSON.stringify(a) === JSON.stringify(g), `${quando}, a fatura dos dois ficou diferente`)
+}
+await iguais('ao ligar')
+ok(await caio.c.from('fin_contas').update({ dia_vencimento: 12 }).eq('id', doCaio.id), 'vencimento')
+await iguais('ao mudar o vencimento')
+const antecipou = await caio.c.rpc('fin_mudar_fechamento', { p_conta: doCaio.id, p_fatura: jantar.fatura, p_data: ontem })
+if (!antecipou.error) {
+  conferir((await um(ana.c, 'fin_lancamentos', { id: jantar.id }, 'jantar')).fatura === mesDe(jantar.fatura, 1), 'antecipar o fechamento não moveu a compra da Ana')
+  await iguais('ao antecipar o fechamento')
+}
+// o dono paga a fatura cheia
+const faturaAtual = (await um(caio.c, 'fin_lancamentos', { id: pizza.id }, 'pizza')).fatura
+const cheia = (await noCaio()).filter((l) => l.fatura === faturaAtual).reduce((a, l) => a + Number(l.valor_compra ?? l.valor), 0)
+ok(await caio.c.from('fin_lancamentos').update({ data_pagamento: hojeBR, conta_pagamento_id: bancoCaio.id }).eq('conta_id', doCaio.id).eq('fatura', faturaAtual), 'pagar')
+conferir(quase(Number((await um(caio.c, 'fin_saldos', { conta_id: bancoCaio.id }, 'saldo')).saldo), 1000 - cheia), 'a fatura paga não saiu cheia da conta do Caio')
+await iguais('ao pagar a fatura')
+conferir(!JSON.stringify(ok(await ana.c.from('fin_lancamentos').select('*'), 'tudo')).includes(bancoCaio.id), 'a Ana vê de que conta o Caio pagou')
+
+// abrir o cartão mostra tudo; fechar esconde de novo
+ok(await caio.c.rpc('nos_compartilhar_cartao', { p_conta: doCaio.id, p_aberto: true }), 'abrir')
+conferir((await naAna('Presente secreto')).length === 1 && Number((await ana.c.from('nos_cartoes').select('limite').single()).data.limite) === 5000, 'abrir o cartão não mostrou tudo')
+ok(await caio.c.rpc('nos_compartilhar_cartao', { p_conta: doCaio.id, p_aberto: false }), 'fechar')
+conferir((await naAna('Presente secreto')).length === 0 && (await ana.c.from('nos_cartoes').select('limite').single()).data.limite === null, 'fechar o cartão não escondeu as compras')
+conferir(!JSON.stringify(ok(await ana.c.from('nos_gastos').select('*'), 'gastos')).includes('Presente secreto'), 'a compra privada ficou no Nós')
+conferir((await naAna('Pizza')).length === 1, 'fechar o cartão escondeu a compra dividida')
+
+// apagar e cancelar levam a cópia junto; a compra que já contava fica riscada
+ok(await caio.c.from('fin_lancamentos').delete().eq('id', livro.id), 'apagar')
+conferir((await naAna('Livro')).length === 0 && (await um(ana.c, 'nos_gastos', { id: livroAna.nos_gasto_id }, 'livro')).apagado_em, 'o livro apagado não ficou riscado')
+ok(await ana.c.from('fin_parcelamentos').delete().eq('id', parcAna.id), 'apagar sofá')
+conferir(!(await noCaio()).some((l) => l.descricao === 'Sofá'), 'as parcelas apagadas ficaram com o Caio')
+const amanha = new Date(Date.parse(hojeBR) + 864e5).toISOString().slice(0, 10)
+ok(await ana.c.rpc('fin_cancelar_assinatura', { p_id: assinaturaAna, p_desde: amanha }), 'cancelar')
+conferir(!(await noCaio()).some((l) => l.descricao === 'Música' && l.data_compra >= amanha), 'a cobrança cancelada ficou com o Caio')
+for (const t of tabelas.filter((t) => t.startsWith('fin_') && t !== 'fin_saldos'))
+  for (const [quem, p] of [['a Ana', ana], ['o Caio', caio], ['a Bia', bia]])
+    conferir(ok(await p.c.from(t).select('*'), t).every((l) => l.user_id === p.id), `${t}: ${quem} vê linhas de outra pessoa`)
+// ninguém recebe cartão compartilhado depois de parar
+ok(await caio.c.rpc('nos_parar_cartao', { p_conta: doCaio.id }), 'parar')
+await nega('a Ana lançou em cartão que não é mais dos dois', ana.c.from('fin_lancamentos').insert(compra(da.cartao.id, 'x', 1)))
+conferir((await naAna('Pizza')).length === 1, 'parar de compartilhar apagou o histórico')
+const cheiaAntes = (await noCaio()).reduce((a, l) => a + Number(l.valor_compra ?? l.valor), 0)
+const vencidasAntes = (await noCaio()).filter((l) => l.nos_recorrente && l.data_compra > hojeBR && !l.data_pagamento).reduce((a, l) => a + Number(l.valor_compra ?? l.valor), 0)
+const saldoCaio = (await um(caio.c, 'fin_saldos', { conta_id: bancoCaio.id }, 'saldo')).saldo
+
 // contas separadas: a lista fica com quem criou
 ok(await caio.c.rpc('hub_encerrar_grupo'), 'separar')
 conferir(ok(await caio.c.from('compras_listas').select('*'), 'listas').length === 0, 'separado, o Caio ainda vê a lista da Ana')
@@ -280,6 +420,14 @@ for (const p of [ana, caio]) {
   const partes = ok(await p.c.from('fin_lancamentos').select('nos_gasto_id, data_pagamento').in('descricao', ['Mercado', 'Aluguel']), 'partes')
   conferir(partes.length === 2 && partes.every((l) => l.nos_gasto_id === null && l.data_pagamento), 'depois de separar, as partes não viraram lançamentos comuns')
 }
+
+// e a fatura do dono continua cheia
+const depoisDeSeparar = await noCaio()
+conferir(quase(depoisDeSeparar.reduce((a, l) => a + Number(l.valor_compra ?? l.valor), 0), cheiaAntes - vencidasAntes), 'separar mudou o valor da fatura do Caio')
+conferir(depoisDeSeparar.every((l) => !l.nos_espelho && !l.nos_gasto_id) && quase(Number((await um(caio.c, 'fin_saldos', { conta_id: bancoCaio.id }, 'saldo')).saldo), Number(saldoCaio)), 'separar deixou restos no Caio')
+const contaAna = await um(ana.c, 'fin_contas', { id: da.cartao.id }, 'cartão da Ana')
+conferir(contaAna.nos_cartao_id === null && contaAna.de_terceiro, 'o cartão da Ana continuou preso')
+ok(await ana.c.from('fin_lancamentos').delete().eq('id', jantar.id), 'depois de separar, a Ana apaga o que é dela')
 
 await chefe.storage.from('comprovantes').remove([caminho])
 for (const p of [ana, bia, caio]) await chefe.auth.admin.deleteUser(p.id)
