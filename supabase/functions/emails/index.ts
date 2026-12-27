@@ -24,12 +24,22 @@ function traduzir(status: number, msg: string): string {
   return `O Resend respondeu: ${msg}`
 }
 
-async function enviar(c: Config, chave: string, e: Email, idempotencia: string) {
-  const r = await fetch(`${RESEND}/emails`, {
+type Remetente = { nome: string; usuario: string; dominio: string; chave: string }
+
+/** Remetente e chave são do hub, iguais para todos. Nulo enquanto o administrador não configurar. */
+async function remetente(): Promise<Remetente | null> {
+  const [linha, chave] = await Promise.all([banco.from('hub_email_remetente').select('nome, usuario, dominio').maybeSingle(), banco.rpc('hub_email_chave')])
+  const r = ok(linha) as Omit<Remetente, 'chave'> | null
+  const k = ok(chave) as string | null
+  return r && k ? { ...r, chave: k } : null
+}
+
+async function enviar(c: Config, r: Remetente, e: Email, idempotencia: string) {
+  const res = await fetch(`${RESEND}/emails`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencia },
+    headers: { Authorization: `Bearer ${r.chave}`, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencia },
     body: JSON.stringify({
-      from: `${c.remetente_nome} <${c.remetente_usuario}@${c.remetente_dominio}>`,
+      from: `${r.nome} <${r.usuario}@${r.dominio}>`,
       to: c.para,
       subject: e.assunto,
       html: e.html,
@@ -38,20 +48,17 @@ async function enviar(c: Config, chave: string, e: Email, idempotencia: string) 
     }),
     signal: AbortSignal.timeout(20_000),
   })
-  if (r.ok) return
-  const corpo = (await r.json().catch(() => ({}))) as { name?: string; message?: string }
+  if (res.ok) return
+  const corpo = (await res.json().catch(() => ({}))) as { name?: string; message?: string }
   // a tentativa anterior chegou ao Resend, só a resposta se perdeu
   if (corpo.name === 'invalid_idempotent_request') return
-  throw new Error(traduzir(r.status, corpo.message ?? `erro ${r.status}`))
+  throw new Error(traduzir(res.status, corpo.message ?? `erro ${res.status}`))
 }
 
 const dadosDe = async (user: string) => ok(await banco.rpc('fin_email_dados', { p_user: user })) as Dados
-const chaveDe = async (user: string) => ok(await banco.rpc('fin_email_chave', { p_user: user })) as string | null
 
 /** Envia o que for de hoje. Devolve true se deu tudo certo; senão, a rotina tenta de novo na hora seguinte. */
-async function rotinaDe(c: Config): Promise<boolean> {
-  const chave = await chaveDe(c.user_id)
-  if (!chave) return false
+async function rotinaDe(c: Config, r: Remetente): Promise<boolean> {
   const d = await dadosDe(c.user_id)
   const feitos = ok(await banco.from('fin_email_envios').select('tipo').eq('user_id', c.user_id).eq('dia', d.hoje).neq('tipo', 'teste').is('erro', null)) as { tipo: string }[]
   let certo = true
@@ -62,7 +69,7 @@ async function rotinaDe(c: Config): Promise<boolean> {
     let erro: string | null = null
     try {
       // a chave de idempotência impede o Resend de mandar o mesmo e-mail duas vezes
-      await enviar(c, chave, email, `${c.user_id}/${tipo}/${d.hoje}`)
+      await enviar(c, r, email, `${c.user_id}/${tipo}/${d.hoje}`)
     } catch (e) {
       erro = (e as Error).message
       certo = false
@@ -83,10 +90,12 @@ async function rotina() {
   const configs = ok(
     await banco.from('fin_email_config').select('*').eq('ativo', true).lte('hora', hora).or(`verificado_em.is.null,verificado_em.lt.${hoje}`),
   ) as Config[]
+  const r = await remetente()
+  if (!r) return responder({ verificados: 0, falhas: 0 })
   let falhas = 0
   for (const c of configs) {
     try {
-      if (!(await rotinaDe(c))) falhas++
+      if (!(await rotinaDe(c, r))) falhas++
     } catch (e) {
       falhas++
       console.error('rotina:', (e as Error).message)
@@ -98,15 +107,15 @@ async function rotina() {
 async function teste(user: string, tipo: TipoEmail) {
   const c = ok(await banco.from('fin_email_config').select('*').eq('user_id', user).maybeSingle()) as Config | null
   if (!c) return responder({ erro: 'Salve as configurações antes de testar.' }, 400)
-  const chave = await chaveDe(user)
-  if (!chave) return responder({ erro: 'Salve a chave do Resend antes de testar.' }, 400)
+  const r = await remetente()
+  if (!r) return responder({ erro: 'Falta salvar a chave do Resend. Quem administra o hub faz isso na tela E-mails.' }, 400)
   const d = await dadosDe(user)
   const email = montarEmail(tipo, { ...c, limite_avisado: {} }, d)
   if (!email) return responder({ vazio: true })
   email.assunto = `[Teste] ${email.assunto}`
   let erro: string | null = null
   try {
-    await enviar(c, chave, email, crypto.randomUUID())
+    await enviar(c, r, email, crypto.randomUUID())
   } catch (e) {
     erro = (e as Error).message
   }

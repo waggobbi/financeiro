@@ -55,7 +55,20 @@ use a URL e a publishable key que ele mostra.
 - Um gatilho impede apontar um lançamento para conta/categoria de outro usuário.
 - Os comprovantes ficam num bucket privado, numa pasta por usuário; o site abre cada um com um link que vale 10 minutos.
 - A chave do Resend fica cifrada no Vault do Supabase. O site grava, mas não consegue ler.
+  Só quem administra o hub troca a chave e o remetente; cada pessoa tem os próprios avisos.
 - Cadastro aberto deve ficar desligado no Supabase.
+- `npm run teste:privacidade` cria dois usuários no Supabase local e confere que um não lê, muda nem usa nada do outro.
+  Roda sozinho nos pull requests que mexem no banco. Tabela nova precisa entrar nele, senão ele falha.
+
+## Mais de um usuário
+Cada pessoa tem login e dados próprios. Para incluir alguém: **Authentication → Users → Add user → Send invitation**.
+O link do convite abre o hub e pede para criar a senha. O envio padrão do Supabase só entrega para a equipe do projeto;
+para convidar outras pessoas, configure o Resend em **Authentication → Emails → SMTP Settings**.
+
+O administrador é o primeiro usuário que já existia quando a migração `0008` rodou. Para definir à mão:
+```sql
+insert into public.hub_admins (user_id) select id from auth.users where email = 'voce@exemplo.com';
+```
 
 ## Como adicionar um módulo (ex.: listas de compras)
 1. Crie `src/modules/<nome>/index.tsx` exportando um `HubModule` (nome, ícone, menu e rotas).

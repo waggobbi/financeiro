@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { Erro } from '../components/Erro'
-import { supabase, supabaseConfigurado } from '../lib/supabase'
+import { linkVencido, supabase, supabaseConfigurado } from '../lib/supabase'
 
 const [M, R, B, C] = ['bg-manga', 'bg-rosa', 'bg-white', 'bg-white/15']
 const MOSAICO = [C, C, R, C, C, B, C, C, R, C, C, M, C, C, R, C, C, B, C, C, R, C, C, R, C, M, M, C]
@@ -12,7 +12,7 @@ export function Login() {
   const loc = useLocation()
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
-  const [erro, setErro] = useState<string | null>(null)
+  const [erro, setErro] = useState<string | null>(linkVencido ? 'Este link venceu ou já foi usado. Peça outro em “Esqueci minha senha”.' : null)
   const [enviando, setEnviando] = useState(false)
   const [modo, setModo] = useState<'entrar' | 'esqueci'>('entrar')
   const [aviso, setAviso] = useState<string | null>(null)

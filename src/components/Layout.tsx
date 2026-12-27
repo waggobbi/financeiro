@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { emBreve, modulos } from '../modules/registry'
+
+/** Recarrega a página, para nada de quem saiu ficar na memória se outra pessoa entrar. */
+async function sair() {
+  await supabase.auth.signOut()
+  location.replace('/login')
+}
 
 export function Layout() {
   const loc = useLocation()
@@ -14,6 +21,7 @@ export function Layout() {
     const item = el?.querySelector<HTMLElement>('[aria-current="page"]')
     if (el && item) el.scrollLeft += item.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - item.clientWidth) / 2
   }, [loc.pathname])
+  const { session } = useAuth()
   const Acao = atual?.acao?.Componente
 
   return (
@@ -30,7 +38,7 @@ export function Layout() {
           </nav>
           <div className="ml-auto flex items-center sm:gap-2">
             {atual?.acao && <button className="btn-primary px-3 sm:px-4" onClick={() => setAcaoAberta(true)}>{atual.acao.label}</button>}
-            <button className="btn px-2 text-claro hover:text-white" onClick={() => supabase.auth.signOut()}>Sair</button>
+            <button className="btn px-2 text-claro hover:text-white" title={session?.user.email} onClick={sair}>Sair</button>
           </div>
         </div>
       </header>
