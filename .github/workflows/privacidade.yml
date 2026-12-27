@@ -1,0 +1,22 @@
+name: Teste de privacidade
+
+on:
+  pull_request:
+    paths: ['supabase/**', 'package.json', '.github/workflows/privacidade.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx --yes supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,mailpit
+      - run: npm run teste:privacidade

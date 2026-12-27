@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Erro } from '../../../components/Erro'
 import { Carregando, Corpo, Topo } from '../../../components/Pagina'
 import { useCarregar } from '../api'
-import { carregarEmails, enviarTeste, salvarChave, salvarConfig, type ConfigEmail, type Envio, type TipoEmail } from '../emails'
+import { carregarEmails, enviarTeste, salvarChave, salvarConfig, salvarRemetente, type ConfigEmail, type DadosEmails, type Envio, type Remetente, type TipoEmail } from '../emails'
 
 const SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const NOMES: Record<Envio['tipo'], string> = { diario: 'Aviso do dia', semanal: 'Resumo semanal', mensal: 'Resumo mensal', conferir: 'Conferir cartão', lancar: 'Lançar gastos', teste: 'Teste' }
@@ -12,32 +12,37 @@ export function Emails() {
   const dados = useCarregar(carregarEmails, [])
   if (dados.erro) return <Corpo><Erro msg={dados.erro} /></Corpo>
   if (!dados.dados) return <Carregando />
-  return <Tela inicial={dados.dados.config} chaveFinal={dados.dados.chaveFinal} envios={dados.dados.envios} onMudou={dados.recarregar} />
+  return <Tela dados={dados.dados} onMudou={dados.recarregar} />
 }
 
-function Tela({ inicial, chaveFinal, envios, onMudou }: { inicial: ConfigEmail; chaveFinal: string | null; envios: Envio[]; onMudou: () => void }) {
+function Tela({ dados, onMudou }: { dados: DadosEmails; onMudou: () => void }) {
+  const { config: inicial, envios, admin, pronto } = dados
+  const chaveFinal = admin?.chaveFinal
   const [c, setC] = useState(inicial)
   const [salvo, setSalvo] = useState(inicial)
   const [para, setPara] = useState(inicial.para.join(', '))
+  const [r, setR] = useState(admin?.remetente)
   const [chave, setChave] = useState('')
   const [trocando, setTrocando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState<string | null>(null)
-  const pedeChave = !chaveFinal || trocando
-  const mudou = JSON.stringify(c) !== JSON.stringify(salvo) || para !== salvo.para.join(', ') || (pedeChave && chave.trim() !== '')
+  const pedeChave = admin != null && (!chaveFinal || trocando)
+  const remetenteMudou = admin != null && (!admin.salvo || JSON.stringify(r) !== JSON.stringify(admin.remetente))
+  const mudou = JSON.stringify(c) !== JSON.stringify(salvo) || (admin?.salvo && remetenteMudou) || para !== salvo.para.join(', ') || (pedeChave && chave.trim() !== '')
   const mudar = <K extends keyof ConfigEmail>(k: K, v: ConfigEmail[K]) => (setC({ ...c, [k]: v }), setAviso(null))
+  const mudarR = (novo: Remetente) => (setR(novo), setAviso(null))
 
   function falta(destinos: string[]): string | null {
-    if (!c.remetente_nome.trim() || /[<>"]/.test(c.remetente_nome)) return 'Informe o nome do remetente, sem os sinais < > ou aspas.'
-    if (!/^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/.test(c.remetente_usuario)) return 'Antes do @, use só letras sem acento, números, ponto, hífen ou sublinhado.'
-    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(c.remetente_dominio)) return 'Informe o domínio, como wagnergobbi.com.br.'
+    if (r && (!r.nome.trim() || /[<>"]/.test(r.nome))) return 'Informe o nome do remetente, sem os sinais < > ou aspas.'
+    if (r && !/^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/.test(r.usuario)) return 'Antes do @, use só letras sem acento, números, ponto, hífen ou sublinhado.'
+    if (r && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(r.dominio)) return 'Informe o domínio, como wagnergobbi.com.br.'
     if (destinos.length === 0 || destinos.length > 10 || destinos.some((e) => !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(e))) return 'Informe de 1 a 10 e-mails válidos em “Quem recebe”, separados por vírgula.'
     if (c.vencer && c.dias_antes.length === 0) return 'Escolha com quantos dias de antecedência avisar, ou desligue o aviso de contas que vencem.'
     if (!inteiro(c.limite_pct, 1, 100)) return 'A porcentagem do limite vai de 1 a 100.'
     if (!inteiro(c.conferir_dia, 1, 28)) return 'O dia de conferir o cartão vai de 1 a 28.'
     if (!inteiro(c.lancar_dias, 1, 60)) return 'O lembrete de lançar gastos vai de 1 a 60 dias.'
-    if (c.ativo && !chaveFinal && !chave.trim()) return 'Para ligar os e-mails, informe a chave do Resend.'
+    if (admin && c.ativo && !chaveFinal && !chave.trim()) return 'Para ligar os e-mails, informe a chave do Resend.'
     return null
   }
 
@@ -50,8 +55,13 @@ function Tela({ inicial, chaveFinal, envios, onMudou }: { inicial: ConfigEmail; 
     setErro(null)
     setOcupado('salvar')
     try {
-      const nova = { ...c, para: destinos, remetente_nome: c.remetente_nome.trim() }
+      const nova = { ...c, para: destinos }
       await salvarConfig(nova)
+      if (r && remetenteMudou) {
+        const limpo = { ...r, nome: r.nome.trim() }
+        await salvarRemetente(limpo)
+        setR(limpo)
+      }
       if (pedeChave && chave.trim()) await salvarChave(chave)
       setC(nova)
       setSalvo(nova)
@@ -82,7 +92,7 @@ function Tela({ inicial, chaveFinal, envios, onMudou }: { inicial: ConfigEmail; 
     }
   }
   const teste = (tipo: TipoEmail) => (
-    <button type="button" className="btn-ghost" disabled={ocupado != null || mudou || !chaveFinal} onClick={() => testar(tipo)}>
+    <button type="button" className="btn-ghost" disabled={ocupado != null || mudou || !pronto} onClick={() => testar(tipo)}>
       {ocupado === tipo ? 'Enviando…' : 'Enviar teste'}
     </button>
   )
@@ -134,6 +144,7 @@ function Tela({ inicial, chaveFinal, envios, onMudou }: { inicial: ConfigEmail; 
                   <input type="checkbox" className="size-5 accent-cobalto" checked={c.mensal_planilha} onChange={(e) => mudar('mensal_planilha', e.target.checked)} />
                   Anexar a planilha do mês
                 </label>
+                {c.mensal_planilha && !c.detalhes && <p className="text-sm text-suave">Só vai junto com “Mostrar nomes e valores” ligado.</p>}
               </Opcao>
             </Grupo>
 
@@ -150,19 +161,23 @@ function Tela({ inicial, chaveFinal, envios, onMudou }: { inicial: ConfigEmail; 
           <div className="space-y-10">
             <section className="space-y-3">
               <h2 className="titulo">Envio</h2>
-              <label className="block">
-                <span className="label">Nome do remetente</span>
-                <input className="input" value={c.remetente_nome} onChange={(e) => mudar('remetente_nome', e.target.value)} />
-              </label>
-              <div>
-                <label className="label" htmlFor="usuario">Enviado de</label>
-                <div className="flex items-center gap-2">
-                  <input id="usuario" className="input" autoCapitalize="none" autoCorrect="off" value={c.remetente_usuario} onChange={(e) => mudar('remetente_usuario', e.target.value.toLowerCase().trim())} />
-                  <span>@</span>
-                  <input aria-label="Domínio" className="input" autoCapitalize="none" autoCorrect="off" value={c.remetente_dominio} onChange={(e) => mudar('remetente_dominio', e.target.value.toLowerCase().trim())} />
-                </div>
-                <p className="mt-1 text-sm text-suave">Antes do @ vale o nome que você quiser. O domínio precisa estar verificado no Resend.</p>
-              </div>
+              {r && (
+                <>
+                  <label className="block">
+                    <span className="label">Nome do remetente</span>
+                    <input className="input" value={r.nome} onChange={(e) => mudarR({ ...r, nome: e.target.value })} />
+                  </label>
+                  <div>
+                    <label className="label" htmlFor="usuario">Enviado de</label>
+                    <div className="flex items-center gap-2">
+                      <input id="usuario" className="input" autoCapitalize="none" autoCorrect="off" value={r.usuario} onChange={(e) => mudarR({ ...r, usuario: e.target.value.toLowerCase().trim() })} />
+                      <span>@</span>
+                      <input aria-label="Domínio" className="input" autoCapitalize="none" autoCorrect="off" value={r.dominio} onChange={(e) => mudarR({ ...r, dominio: e.target.value.toLowerCase().trim() })} />
+                    </div>
+                    <p className="mt-1 text-sm text-suave">Antes do @ vale o nome que você quiser. O domínio precisa estar verificado no Resend. O remetente e a chave valem para todos que usam o hub.</p>
+                  </div>
+                </>
+              )}
               <label className="block">
                 <span className="label">Quem recebe</span>
                 <input className="input" type="text" inputMode="email" autoCapitalize="none" value={para} onChange={(e) => (setPara(e.target.value), setAviso(null))} placeholder="Separe com vírgula" />
@@ -173,22 +188,33 @@ function Tela({ inicial, chaveFinal, envios, onMudou }: { inicial: ConfigEmail; 
                   {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}h</option>)}
                 </select>
               </label>
-              <div>
-                <label className="label" htmlFor="chave">Chave do Resend</label>
-                {pedeChave ? (
-                  <>
-                    <input id="chave" className="input" type="password" autoComplete="off" value={chave} onChange={(e) => (setChave(e.target.value), setAviso(null))} placeholder="re_…" />
-                    <p className="mt-1 text-sm text-suave">
-                      Crie uma em <a className="font-bold text-cobalto underline" href="https://resend.com/api-keys" target="_blank" rel="noreferrer">resend.com/api-keys</a>, com a permissão “Sending access”. Ela fica cifrada no banco e não aparece mais aqui.
-                    </p>
-                  </>
-                ) : (
-                  <div className="flex items-center justify-between gap-3 rounded bg-nevoa py-1 pl-3 pr-1">
-                    <span>Salva, termina em <strong>{chaveFinal}</strong></span>
-                    <button type="button" className="btn-ghost" onClick={() => setTrocando(true)}>Trocar</button>
-                  </div>
-                )}
-              </div>
+              <label className="flex cursor-pointer items-start gap-3 rounded bg-nevoa p-4">
+                <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-cobalto" checked={c.detalhes} onChange={(e) => mudar('detalhes', e.target.checked)} />
+                <span>
+                  <span className="block font-semibold">Mostrar nomes e valores no e-mail</span>
+                  <span className="block text-sm text-suave">
+                    {admin ? 'Desligado, o e-mail diz só quantas contas há.' : 'Quem administra o hub consegue ver o texto dos e-mails enviados. Desligado, o e-mail diz só quantas contas há.'}
+                  </span>
+                </span>
+              </label>
+              {admin && (
+                <div>
+                  <label className="label" htmlFor="chave">Chave do Resend</label>
+                  {pedeChave ? (
+                    <>
+                      <input id="chave" className="input" type="password" autoComplete="off" value={chave} onChange={(e) => (setChave(e.target.value), setAviso(null))} placeholder="re_…" />
+                      <p className="mt-1 text-sm text-suave">
+                        Crie uma em <a className="font-bold text-cobalto underline" href="https://resend.com/api-keys" target="_blank" rel="noreferrer">resend.com/api-keys</a>, com a permissão “Sending access”. Ela fica cifrada no banco e não aparece mais aqui.
+                      </p>
+                    </>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3 rounded bg-nevoa py-1 pl-3 pr-1">
+                      <span>Salva, termina em <strong>{chaveFinal}</strong></span>
+                      <button type="button" className="btn-ghost" onClick={() => setTrocando(true)}>Trocar</button>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             {envios.length > 0 && (
@@ -212,7 +238,7 @@ function Tela({ inicial, chaveFinal, envios, onMudou }: { inicial: ConfigEmail; 
           <Erro msg={erro} />
           {aviso && <p role="status" className="mb-3 rounded bg-claro px-3 py-2 font-semibold">{aviso}</p>}
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-            {mudou ? <span className="text-suave">Há mudanças não salvas.</span> : !chaveFinal && <span className="text-suave">Para enviar testes, salve a chave do Resend.</span>}
+            {mudou ? <span className="text-suave">Há mudanças não salvas.</span> : !pronto && <span className="text-suave">{admin ? 'Para enviar testes, salve a chave do Resend.' : 'Os e-mails começam a sair quando quem administra o hub salvar a chave de envio.'}</span>}
             <button className="btn-primary" disabled={ocupado != null || !mudou}>{ocupado === 'salvar' ? 'Salvando…' : 'Salvar'}</button>
           </div>
         </div>

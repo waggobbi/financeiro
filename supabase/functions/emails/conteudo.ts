@@ -6,9 +6,8 @@ export const TIPOS: TipoEmail[] = ['diario', 'semanal', 'mensal', 'conferir', 'l
 export type Config = {
   user_id: string
   ativo: boolean
-  remetente_nome: string
-  remetente_usuario: string
-  remetente_dominio: string
+  /** nomes de contas e valores no texto; sem isso, o e-mail só diz quantos itens há */
+  detalhes: boolean
   para: string[]
   hora: number
   vencer: boolean
@@ -59,6 +58,8 @@ export type Email = {
   anexo?: { filename: string; content: string }
   /** cartões avisados do limite, para não repetir no mesmo mês */
   avisados?: string[]
+  /** quantos itens há em cada parte, para a versão sem detalhes */
+  partes?: { titulo: string; itens: number }[]
 }
 
 const SITE = 'https://financeiro.wagnergobbi.com.br'
@@ -108,7 +109,9 @@ ${b.nota ? `<p style="margin:10px 0 0;font-size:15px;line-height:1.45">${esc(b.n
     `${link.texto}: ${link.url}`,
     `Para mudar ou desligar: ${SITE}/financeiro/emails`,
   ].join('\n\n')
-  return { assunto, html, text, ...extra }
+  // o que vem depois de ":" no título é valor
+  const partes = blocos.map((b) => ({ titulo: b.titulo.split(':')[0], itens: b.itens.length }))
+  return { assunto, html, text, partes, ...extra }
 }
 
 const total = (ls: Linha[]) => ls.reduce((a, l) => a + l.falta, 0)
@@ -280,7 +283,26 @@ function lancar(_c: Config, d: Dados): Email {
 
 const MONTAR: Record<TipoEmail, (c: Config, d: Dados) => Email | null> = { diario, semanal, mensal, conferir, lancar }
 /** E-mail com os dados de hoje, seja ou não o dia dele. Nulo quando não há o que dizer. */
-export const montarEmail = (tipo: TipoEmail, c: Config, d: Dados) => MONTAR[tipo](c, d)
+export function montarEmail(tipo: TipoEmail, c: Config, d: Dados): Email | null {
+  const email = MONTAR[tipo](c, d)
+  return email && !c.detalhes ? semDetalhes(tipo, email) : email
+}
+
+/** O mesmo aviso sem nomes de contas, valores ou planilha. */
+function semDetalhes(tipo: TipoEmail, cheio: Email): Email {
+  const nota = 'Os detalhes estão no hub.'
+  const abrir = { texto: 'Abrir o hub', url: SITE }
+  if (tipo === 'diario' || tipo === 'semanal') {
+    const itens = cheio.partes!
+      .filter((p) => p.titulo !== 'Saldo em contas')
+      .map((p) => ({ nome: p.titulo, valor: p.itens > 0 ? `${p.itens} ${p.itens === 1 ? 'item' : 'itens'}` : undefined }))
+    const titulo = tipo === 'diario' ? 'Você tem avisos no hub' : 'Sua semana'
+    return montar(titulo, titulo, [{ titulo: 'Para ver no hub', cor: MANGA, itens, nota }], abrir, { avisados: cheio.avisados })
+  }
+  if (tipo === 'mensal') return montar('O resumo do mês está pronto', 'Resumo do mês', [{ titulo: 'O mês terminou', cor: MANGA, itens: [], nota }], abrir)
+  if (tipo === 'conferir') return montar(cheio.assunto, 'Conferir as compras', [{ titulo: 'Cartão de outra pessoa', cor: MANGA, itens: [], nota }], { texto: 'Abrir Cartões', url: `${SITE}/financeiro/cartoes` })
+  return cheio // o lembrete de lançar não tem nomes nem valores
+}
 
 /** Quais e-mails são de hoje. */
 export function deHoje(c: Config, d: Dados): TipoEmail[] {

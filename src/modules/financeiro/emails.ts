@@ -6,9 +6,8 @@ export type TipoEmail = 'diario' | 'semanal' | 'mensal' | 'conferir' | 'lancar'
 /** O que se configura na tela. As colunas de controle só o banco grava. */
 export type ConfigEmail = {
   ativo: boolean
-  remetente_nome: string
-  remetente_usuario: string
-  remetente_dominio: string
+  /** nomes de contas e valores no texto do e-mail */
+  detalhes: boolean
   para: string[]
   hora: number
   vencer: boolean
@@ -28,11 +27,12 @@ export type ConfigEmail = {
   lancar_dias: number
 }
 
-const PADRAO: Omit<ConfigEmail, 'para'> = {
+/** De quem sai o e-mail: vale para o hub inteiro e só o administrador vê e muda. */
+export type Remetente = { nome: string; usuario: string; dominio: string }
+const REMETENTE: Remetente = { nome: 'Hub Pessoal', usuario: 'financeiro', dominio: 'wagnergobbi.com.br' }
+
+const PADRAO: Omit<ConfigEmail, 'para' | 'detalhes'> = {
   ativo: false,
-  remetente_nome: 'Hub Pessoal',
-  remetente_usuario: 'financeiro',
-  remetente_dominio: 'wagnergobbi.com.br',
   hora: 7,
   vencer: true,
   dias_antes: [3, 1, 0],
@@ -58,17 +58,43 @@ function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
   return res.data as T
 }
 
-export async function carregarEmails(): Promise<{ config: ConfigEmail; chaveFinal: string | null; envios: Envio[] }> {
-  const [sessao, linha, envios] = await Promise.all([
+export type DadosEmails = {
+  config: ConfigEmail
+  envios: Envio[]
+  /** o hub já tem remetente e chave */
+  pronto: boolean
+  /** nulo para quem não administra o hub */
+  admin: { remetente: Remetente; salvo: boolean; chaveFinal: string | null } | null
+}
+
+export async function carregarEmails(): Promise<DadosEmails> {
+  const [sessao, linha, envios, souAdmin, pronto, remetente] = await Promise.all([
     supabase.auth.getSession(),
     supabase.from('fin_email_config').select('*').maybeSingle(),
     supabase.from('fin_email_envios').select('id, tipo, assunto, erro, created_at').order('created_at', { ascending: false }).limit(10),
+    supabase.rpc('hub_sou_admin'),
+    supabase.rpc('hub_email_pronto'),
+    supabase.from('hub_email_remetente').select('nome, usuario, dominio, chave_final').maybeSingle(),
   ])
-  const c = ok(linha) as (ConfigEmail & { user_id: string; verificado_em: string | null; limite_avisado: unknown; chave_final: string | null }) | null
-  const inicial = { ...PADRAO, para: [sessao.data.session?.user.email ?? ''].filter(Boolean) }
-  if (!c) return { config: inicial, chaveFinal: null, envios: ok(envios) as Envio[] }
-  const { user_id: _u, verificado_em: _v, limite_avisado: _l, chave_final, ...config } = c
-  return { config, chaveFinal: chave_final, envios: ok(envios) as Envio[] }
+  const admin = ok(souAdmin) as boolean
+  const r = ok(remetente) as (Remetente & { chave_final: string | null }) | null
+  const c = ok(linha) as (ConfigEmail & { user_id: string; verificado_em: string | null; limite_avisado: unknown }) | null
+  let config: ConfigEmail = { ...PADRAO, detalhes: admin, para: [sessao.data.session?.user.email ?? ''].filter(Boolean) }
+  if (c) {
+    const { user_id: _u, verificado_em: _v, limite_avisado: _l, ...resto } = c
+    config = resto
+  }
+  return {
+    config,
+    envios: ok(envios) as Envio[],
+    pronto: ok(pronto) as boolean,
+    admin: admin ? { remetente: r ? { nome: r.nome, usuario: r.usuario, dominio: r.dominio } : REMETENTE, salvo: r != null, chaveFinal: r?.chave_final ?? null } : null,
+  }
+}
+
+export async function salvarRemetente(r: Remetente) {
+  const mudadas = ok(await supabase.from('hub_email_remetente').update(r).eq('unico', true).select('nome')) as unknown[]
+  if (mudadas.length === 0) ok(await supabase.from('hub_email_remetente').insert(r))
 }
 
 export async function salvarConfig(c: ConfigEmail) {
