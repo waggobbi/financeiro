@@ -3,7 +3,6 @@ import { AuthProvider } from './auth/AuthProvider'
 import { RequireAuth } from './auth/RequireAuth'
 import { Layout } from './components/Layout'
 import { modulos } from './modules/registry'
-import { Home } from './pages/Home'
 import { Login } from './pages/Login'
 import { NovaSenha } from './pages/NovaSenha'
 
@@ -15,7 +14,7 @@ const router = createBrowserRouter([
       { path: '/nova-senha', element: <NovaSenha /> },
       {
         element: <Layout />,
-        children: [{ index: true, element: <Home /> }, ...modulos.flatMap((m) => m.rotas)],
+        children: [{ index: true, element: <Navigate to={modulos[0].path} replace /> }, ...modulos.flatMap((m) => m.rotas)],
       },
     ],
   },

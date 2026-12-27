@@ -4,6 +4,9 @@ import { useAuth } from '../auth/AuthProvider'
 import { Erro } from '../components/Erro'
 import { supabase, supabaseConfigurado } from '../lib/supabase'
 
+const [M, R, B, C] = ['bg-manga', 'bg-rosa', 'bg-white', 'bg-white/15']
+const MOSAICO = [C, C, R, C, C, B, C, C, R, C, C, M, C, C, R, C, C, B, C, C, R, C, C, R, C, M, M, C]
+
 export function Login() {
   const { session } = useAuth()
   const loc = useLocation()
@@ -33,18 +36,20 @@ export function Login() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <form onSubmit={enviar} className="card w-full max-w-sm space-y-4 p-6">
-        <div className="text-center">
-          <div className="text-4xl">🏠</div>
-          <h1 className="mt-2 text-xl font-semibold">Hub Pessoal</h1>
-          <p className="text-sm text-slate-500">{modo === 'entrar' ? 'Entre para continuar' : 'Recuperar senha'}</p>
+    <div className="flex min-h-screen flex-col items-center justify-center gap-8 bg-cobalto p-4 lg:flex-row lg:gap-24">
+      <div className="w-full max-w-sm text-white lg:max-w-md">
+        <h1 className="text-[56px] font-extrabold leading-[0.9] tracking-[-0.045em] lg:text-[96px]">Hub Pessoal</h1>
+        <div aria-hidden="true" className="mt-10 hidden grid-cols-7 gap-1 lg:grid">
+          {MOSAICO.map((cor, i) => <div key={i} className={`aspect-square rounded ${cor}`} />)}
         </div>
+      </div>
+      <form onSubmit={enviar} className="w-full max-w-sm space-y-4 rounded-lg bg-white p-6 sm:p-8">
+        <h2 className="text-2xl font-extrabold tracking-tight">{modo === 'entrar' ? 'Entrar' : 'Recuperar senha'}</h2>
         {!supabaseConfigurado && (
           <Erro msg="Supabase não configurado: defina VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY." />
         )}
         <Erro msg={erro} />
-        {aviso && <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{aviso}</div>}
+        {aviso && <div className="rounded bg-claro px-4 py-3">{aviso}</div>}
         <div>
           <label className="label" htmlFor="email">E-mail</label>
           <input id="email" className="input" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -58,7 +63,7 @@ export function Login() {
         <button className="btn-primary w-full" disabled={enviando}>
           {enviando ? 'Aguarde…' : modo === 'entrar' ? 'Entrar' : 'Enviar link'}
         </button>
-        <button type="button" className="w-full text-center text-sm text-indigo-600 hover:underline" onClick={() => setModo(modo === 'entrar' ? 'esqueci' : 'entrar')}>
+        <button type="button" className="min-h-11 w-full cursor-pointer text-center font-semibold text-cobalto hover:underline" onClick={() => setModo(modo === 'entrar' ? 'esqueci' : 'entrar')}>
           {modo === 'entrar' ? 'Esqueci minha senha' : 'Voltar para o login'}
         </button>
       </form>

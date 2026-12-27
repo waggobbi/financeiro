@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { Icone } from './Icone'
 
 export function Modal({ titulo, onClose, children }: { titulo: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -7,11 +8,17 @@ export function Modal({ titulo, onClose, children }: { titulo: string; onClose: 
     return () => window.removeEventListener('keydown', f)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onMouseDown={onClose}>
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{titulo}</h2>
-          <button className="btn-ghost px-2" onClick={onClose} aria-label="Fechar">✕</button>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-tinta/60 sm:items-center sm:p-4" onMouseDown={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={titulo}
+        className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-lg bg-white p-5 sm:rounded-lg sm:p-6"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="text-2xl font-extrabold leading-tight tracking-tight">{titulo}</h2>
+          <button className="btn w-11 shrink-0 px-0 hover:bg-claro" onClick={onClose} aria-label="Fechar"><Icone nome="fechar" /></button>
         </div>
         {children}
       </div>

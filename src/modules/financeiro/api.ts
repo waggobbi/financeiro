@@ -123,12 +123,20 @@ export async function encerrarParcelamento(id: string) {
   ok(await supabase.from('fin_lancamentos').delete().eq('parcelamento_id', id).is('data_pagamento', null))
 }
 
+const MUDOU = 'financeiro:mudou'
+/** Avisa as telas abertas que os dados mudaram fora delas (ex.: botão do cabeçalho). */
+export const avisarMudanca = () => window.dispatchEvent(new Event(MUDOU))
+
 /** Hook simples de carregamento com recarga manual. */
 export function useCarregar<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [dados, setDados] = useState<T | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [versao, setVersao] = useState(0)
   const recarregar = useCallback(() => setVersao((v) => v + 1), [])
+  useEffect(() => {
+    window.addEventListener(MUDOU, recarregar)
+    return () => window.removeEventListener(MUDOU, recarregar)
+  }, [recarregar])
   useEffect(() => {
     let vivo = true
     fn().then(

@@ -1,56 +1,60 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
-import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
-import { modulos } from '../modules/registry'
+import { emBreve, modulos } from '../modules/registry'
 
 export function Layout() {
-  const { session } = useAuth()
   const loc = useLocation()
   const atual = modulos.find((m) => loc.pathname.startsWith(m.path))
+  const [acaoAberta, setAcaoAberta] = useState(false)
+  const menu = useRef<HTMLElement>(null)
+  // no celular o menu rola para o lado: mantém o item da página atual à vista
+  useEffect(() => {
+    const el = menu.current
+    const item = el?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (el && item) el.scrollLeft += item.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - item.clientWidth) / 2
+  }, [loc.pathname])
+  const Acao = atual?.acao?.Componente
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
-          <Link to="/" className="text-lg font-semibold">🏠 Hub Pessoal</Link>
-          <nav className="flex gap-1">
-            {modulos.map((m) => (
-              <NavLink
-                key={m.id}
-                to={m.path}
-                className={({ isActive }) =>
-                  `rounded-lg px-3 py-1.5 text-sm ${isActive ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'}`
-                }
-              >
-                {m.icone} <span className="hidden sm:inline">{m.nome}</span>
-              </NavLink>
-            ))}
+    <div className="flex min-h-screen flex-col">
+      <header className="bg-cobalto text-white">
+        <div className="faixa flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 sm:gap-x-7">
+          <Link to="/" className="flex min-h-11 items-center text-[21px] font-extrabold">Hub Pessoal</Link>
+          <nav ref={menu} aria-label="Menu" className="order-3 flex min-w-0 basis-full gap-5 overflow-x-auto [scrollbar-width:none] lg:order-none lg:flex-1 lg:basis-0">
+            {modulos.length > 1 &&
+              modulos.map((m) => (
+                <ItemMenu key={m.id} to={m.path} label={m.nome} />
+              ))}
+            {atual?.menu.map((i) => <ItemMenu key={i.to} to={i.to} label={i.label} end />)}
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm">
-            <span className="hidden text-slate-500 md:inline">{session?.user.email}</span>
-            <button className="btn-ghost" onClick={() => supabase.auth.signOut()}>Sair</button>
+          <div className="ml-auto flex items-center sm:gap-2">
+            {atual?.acao && <button className="btn-primary px-3 sm:px-4" onClick={() => setAcaoAberta(true)}>{atual.acao.label}</button>}
+            <button className="btn px-2 text-claro hover:text-white" onClick={() => supabase.auth.signOut()}>Sair</button>
           </div>
         </div>
-        {atual && (
-          <div className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 pb-2">
-            {atual.menu.map((i) => (
-              <NavLink
-                key={i.to}
-                to={i.to}
-                end
-                className={({ isActive }) =>
-                  `whitespace-nowrap rounded-md px-3 py-1 text-sm ${isActive ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`
-                }
-              >
-                {i.label}
-              </NavLink>
-            ))}
-          </div>
-        )}
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className="flex-1">
         <Outlet />
       </main>
+      {emBreve.length > 0 && (
+        <footer className="faixa pb-8 text-suave">Em breve no hub: {emBreve.map((m) => m.nome.toLowerCase()).join(', ')}.</footer>
+      )}
+      {Acao && acaoAberta && <Acao onFechar={() => setAcaoAberta(false)} />}
     </div>
+  )
+}
+
+function ItemMenu({ to, label, end }: { to: string; label: string; end?: boolean }) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        `flex min-h-11 items-center whitespace-nowrap font-semibold outline-offset-[-3px] ${isActive ? 'text-white shadow-[inset_0_-3px_0_var(--color-manga)]' : 'text-claro hover:text-manga'}`
+      }
+    >
+      {label}
+    </NavLink>
   )
 }

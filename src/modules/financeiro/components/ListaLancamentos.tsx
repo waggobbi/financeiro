@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Erro } from '../../../components/Erro'
+import { Icone } from '../../../components/Icone'
 import { Modal } from '../../../components/Modal'
 import { dataBR, hoje, moeda } from '../../../lib/format'
 import { excluirLancamento, marcarPago } from '../api'
@@ -34,49 +36,52 @@ export function ListaLancamentos({
     }
   }
 
-  if (itens.length === 0) return <div className="card text-center text-sm text-slate-500">{vazio}</div>
+  if (itens.length === 0) return <div className="vazio">{vazio}</div>
 
   return (
     <>
-      {erro && <div className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{erro}</div>}
-      <div className="card divide-y divide-slate-100 p-0">
+      <Erro msg={erro} />
+      <div className="divide-y divide-claro border-y border-claro">
         {itens.map((l) => {
           const cat = l.categoria_id ? catMap[l.categoria_id] : null
           const conta = l.conta_id ? contaMap[l.conta_id] : null
           const pendente = !l.data_pagamento
           const atrasado = pendente && l.data_vencimento < h
           return (
-            <div key={l.id} className="flex items-center gap-3 px-4 py-3">
+            <div key={l.id} className="flex items-center gap-2 py-2 sm:gap-3">
               <button
                 title={pendente ? 'Marcar como pago' : 'Desmarcar pagamento'}
+                aria-label={`${pendente ? 'Marcar como pago' : 'Desmarcar pagamento'}: ${l.descricao}`}
                 onClick={() => acao(() => marcarPago(l.id, pendente ? h : null))}
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs ${pendente ? 'border-slate-300 hover:border-emerald-500' : 'border-emerald-500 bg-emerald-500 text-white'}`}
+                className={`flex size-11 shrink-0 cursor-pointer items-center justify-center rounded ${pendente ? (l.tipo === 'saida' ? 'bg-manga hover:brightness-95' : 'bg-ceu hover:brightness-95') : 'bg-nevoa text-cobalto hover:bg-claro'}`}
               >
-                {pendente ? '' : '✓'}
+                {pendente ? <span className="size-5 rounded-[3px] border-2 border-tinta" /> : <Icone nome="check" />}
               </button>
-              <button className="min-w-0 flex-1 text-left" onClick={() => setEditando(l)}>
-                <div className="truncate font-medium">
+              <button className="min-h-11 min-w-0 flex-1 cursor-pointer text-left" onClick={() => setEditando(l)}>
+                <div className="truncate text-[17px] font-semibold">
                   {l.descricao}
-                  {l.parcela_num != null && <span className="ml-1 text-xs text-slate-400">#{l.parcela_num}</span>}
                 </div>
-                <div className="flex flex-wrap gap-x-2 text-xs text-slate-500">
-                  <span className={atrasado ? 'font-medium text-red-600' : ''}>
-                    {atrasado ? 'Venceu ' : 'Vence '}{dataBR(l.data_vencimento)}
-                  </span>
-                  {!pendente && <span className="text-emerald-600">pago {dataBR(l.data_pagamento)}</span>}
-                  {cat && <span style={{ color: cat.cor }}>● {cat.nome}</span>}
-                  {conta && <span>{conta.nome}</span>}
+                <div className="flex flex-wrap gap-x-3 text-sm text-suave">
+                  {pendente ? (
+                    <span className={atrasado ? 'font-bold text-alerta' : ''}>{atrasado ? 'Venceu' : 'Vence'} {dataBR(l.data_vencimento)}</span>
+                  ) : (
+                    <span className="font-semibold text-cobalto">{l.tipo === 'entrada' ? 'Recebido' : 'Pago'} {dataBR(l.data_pagamento)}</span>
+                  )}
+                  {l.parcela_num != null && <span>parcela {l.parcela_num}</span>}
+                  {cat && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: cat.cor }} />{cat.nome}</span>}
+                  {conta && <span className="hidden sm:inline">{conta.nome}</span>}
                 </div>
               </button>
-              <div className={`whitespace-nowrap text-right font-semibold ${l.tipo === 'entrada' ? 'text-emerald-600' : 'text-slate-800'}`}>
+              <div className={`whitespace-nowrap text-right text-[17px] font-bold tabular-nums ${l.tipo === 'entrada' ? 'text-cobalto' : ''}`}>
                 {l.tipo === 'entrada' ? '+' : '−'} {moeda(l.valor)}
               </div>
               <button
-                className="btn-danger px-2 text-xs"
+                className="btn-danger w-11 shrink-0 px-0"
                 title="Excluir"
+                aria-label={`Excluir ${l.descricao}`}
                 onClick={() => confirm(`Excluir "${l.descricao}"?`) && acao(() => excluirLancamento(l.id))}
               >
-                🗑
+                <Icone nome="lixeira" />
               </button>
             </div>
           )
