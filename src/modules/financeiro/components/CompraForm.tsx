@@ -35,8 +35,9 @@ export function CompraForm({
   // ao abrir uma fatura futura e lançar nela, a escolha é ela, não a de hoje
   const padrao = mes > aberta ? mes : null
   const [descricao, setDescricao] = useState(inicial?.descricao ?? '')
-  const [valor, setValor] = useState(inicial ? String(inicial.valor).replace('.', ',') : '')
-  const [data, setData] = useState(inicial?.data_compra ?? (fecha < h ? fecha : h))
+  const [valor, setValor] = useState(inicial ? inicial.valor.toFixed(2).replace('.', ',') : '')
+  const dataPadrao = fecha < h ? fecha : h
+  const [data, setData] = useState(inicial?.data_compra ?? dataPadrao)
   const [parcelado, setParcelado] = useState(inicial?.parcelamento_id != null)
   const [valorEh, setValorEh] = useState<'parcela' | 'total'>('parcela')
   const [n, setN] = useState('2')
@@ -97,7 +98,9 @@ export function CompraForm({
       setAviso(`${descricao.trim()} lançado na fatura de ${nomeMes(fatura).toLowerCase()}.`)
       setDescricao('')
       setValor('')
+      if (parcelado) setData(dataPadrao) // parcelada costuma ter data antiga; não repete na próxima
       setParcelado(false)
+      setValorEh('parcela')
       setN('2')
       setK('1')
       setCatId('')
@@ -190,6 +193,10 @@ export function CompraForm({
           </select>
         </label>
       </div>
+
+      {fatura !== mes && (
+        <p className="rounded bg-manga px-3 py-2 text-sm font-semibold">Vai para a fatura de {nomeMes(fatura).toLowerCase()}, e não para a de {nomeMes(mes).toLowerCase()}, que está na tela.</p>
+      )}
 
       <label className="block">
         <span className="label">Observação</span>

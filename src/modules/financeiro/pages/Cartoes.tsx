@@ -238,16 +238,17 @@ function Fatura({
       </div>
       <Erro msg={erro} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)]">
-        <div className="space-y-8">
+        {/* no celular: total, lançamentos e só depois as próximas faturas */}
+        <div className="contents lg:block lg:space-y-8">
           <section className={`rounded p-5 ${status === 'vencida' ? 'bg-rosa' : status === 'paga' ? 'bg-claro' : 'bg-manga'}`}>
             <div className="text-[17px] font-semibold">{status === 'paga' ? 'Total pago' : falta !== total ? 'Falta pagar' : 'Total da fatura'}</div>
             <div className="text-[44px] font-extrabold leading-tight tracking-[-0.03em]">{moeda(status === 'paga' ? total : falta)}</div>
             {falta !== total && status !== 'paga' && <div>de {moeda(total)}</div>}
             <dl className="mt-3 grid grid-cols-[1fr_auto] gap-y-1">
-              <dt>{fecha < h || (fecha === h && mudou) ? 'Fechou em' : 'Fecha em'}{mudou && (fecha < fechamentoNormal(cartao, mes) ? ' (antecipado)' : ' (alterado)')}</dt><dd className="font-bold">{dataBR(fecha)}</dd>
-              <dt>Vence em</dt><dd className="font-bold">{dataBR(vencimentoDa(cartao, mes))}</dd>
-              <dt>À vista</dt><dd className="font-bold">{moeda(aVista)}</dd>
-              <dt>Parcelado</dt><dd className="font-bold">{moeda(total - aVista)}</dd>
+              <dt>{fecha < h || (fecha === h && mudou) ? 'Fechou em' : 'Fecha em'}{mudou && (fecha < fechamentoNormal(cartao, mes) ? ' (antecipado)' : ' (alterado)')}</dt><dd className="text-right font-bold tabular-nums">{dataBR(fecha)}</dd>
+              <dt>Vence em</dt><dd className="text-right font-bold tabular-nums">{dataBR(vencimentoDa(cartao, mes))}</dd>
+              <dt>À vista</dt><dd className="text-right font-bold tabular-nums">{moeda(aVista)}</dd>
+              <dt>Parcelado</dt><dd className="text-right font-bold tabular-nums">{moeda(total - aVista)}</dd>
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
               {emAberto.length > 0 && <button className="btn-escuro" onClick={() => setTela('pagar')}>Pagar fatura</button>}
@@ -260,7 +261,7 @@ function Fatura({
             </div>
           </section>
           {proximas.some((p) => p.valor !== 0) && (
-            <section>
+            <section className="order-last">
               <h3 className="titulo mb-2">Próximas faturas</h3>
               {proximas.map((p) => (
                 <button key={p.m} className="grid min-h-11 w-full cursor-pointer grid-cols-[6.5rem_1fr_auto] items-center gap-3 rounded text-left hover:bg-nevoa" onClick={() => onMes(p.m)}>

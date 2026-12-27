@@ -11,7 +11,7 @@ Site pessoal com login para organizar a vida. Primeiro módulo: **Financeiro**
 
 ### 1. Supabase
 1. Crie um projeto novo em https://supabase.com (região São Paulo).
-2. **SQL Editor → New query**: cole o conteúdo de `supabase/migrations/0001_financeiro.sql` e clique em **Run**.
+2. **SQL Editor → New query**: cole o conteúdo de cada arquivo de `supabase/migrations/`, em ordem (`0001`, `0002`…), e clique em **Run**.
 3. **Authentication → Users → Add user → Create new user**: seu e-mail e uma senha forte, com *Auto Confirm User* marcado.
 4. **Authentication → Sign In / Providers**: desligue **Allow new users to sign up** (assim só você entra).
 5. **Authentication → URL Configuration**: *Site URL* = `https://financeiro.wagnergobbi.com.br` e, em *Redirect URLs*, adicione `https://financeiro.wagnergobbi.com.br/**` (usado no "Esqueci minha senha").
