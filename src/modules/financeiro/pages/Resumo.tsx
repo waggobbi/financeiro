@@ -5,8 +5,11 @@ import { Modal } from '../../../components/Modal'
 import { Carregando, Corpo, Numero, SeletorMes, Topo } from '../../../components/Pagina'
 import { dataBR, hoje, limitesMes, mesAtual, moeda, nomeMes, somaMeses } from '../../../lib/format'
 import { listarLancamentos, listarParcelamentos, listarSaldos, listarTodasParcelas, marcarPago, salvarConta, useCadastros, useCarregar } from '../api'
+import { useCofrinhos } from '../cofrinhoApi'
+import { guardadoNoMes } from '../cofrinho'
 import { BarraParcelas } from '../components/BarraParcelas'
 import { Calendario } from '../components/Calendario'
+import { MovCofrinhoForm } from '../components/CofrinhoForms'
 import { ContaForm } from '../components/ContaForm'
 import { LancamentoForm } from '../components/LancamentoForm'
 import { ListaLancamentos } from '../components/ListaLancamentos'
@@ -16,7 +19,7 @@ import { agruparFaturas, linkFatura } from '../faturas'
 import { resumirParcelamentos } from '../parcelas'
 import { CONTA_NOVA, type Conta, type Lancamento } from '../types'
 
-type Aberto = { tela: 'dia' | 'pagar'; data: string } | { tela: 'conta' | 'parcelado' } | null
+type Aberto = { tela: 'dia' | 'pagar'; data: string } | { tela: 'conta' | 'parcelado' | 'guardar' } | null
 
 const somar = (ls: Lancamento[]) => ls.reduce((a, l) => a + l.valor, 0)
 const diaMes = (data: string) => dataBR(data).slice(0, 5)
@@ -26,6 +29,8 @@ export function ResumoFinanceiro() {
   const mesPedido = sp.get('mes') ?? mesAtual()
   const h = hoje()
   const cad = useCadastros()
+  // carrega à parte: se o cofrinho falhar, o resto do resumo aparece do mesmo jeito
+  const cofre = useCofrinhos()
   const dados = useCarregar(async () => {
     const { inicio, fim } = limitesMes(mesPedido)
     const em30 = somaMeses(h, 1)
@@ -57,10 +62,12 @@ export function ResumoFinanceiro() {
   const depois = mes === mesAtual() ? pendentes.filter((l) => l.data_vencimento > fim).slice(0, 4) : []
   const contasDeSaldo = contas.filter((c) => c.ativo && c.tipo !== 'cartao_credito')
   const saldoDe = (c: Conta) => saldos[c.id] ?? 0
+  const cofrinhos = cofre.dados?.cofrinhos ?? []
+  const guardado = guardadoNoMes(cofre.dados?.movs ?? [], mes)
   const ativos = parcelamentos.filter((l) => l.proxima)
   const comecando = mes === mesAtual() && doMes.length === 0 && pendentes.length === 0 && parcelamentos.length === 0
 
-  const recarregar = () => (dados.recarregar(), cad.recarregar())
+  const recarregar = () => (dados.recarregar(), cad.recarregar(), cofre.recarregar())
   const salvo = () => (setAberto(null), recarregar())
 
   async function acao(f: () => Promise<void>) {
@@ -152,6 +159,21 @@ export function ResumoFinanceiro() {
                   </>
                 )}
               </section>
+              {cofrinhos.length > 0 && (
+                <section>
+                  <h2 className="titulo mb-2">Guardado: {moeda(cofrinhos.reduce((a, c) => a + c.liquido, 0))}</h2>
+                  {guardado > 0 && (
+                    <p className="mb-3">
+                      Em {nome.toLowerCase()} você guardou <strong>{moeda(guardado)}</strong>
+                      {entradas > 0 && guardado <= entradas && `, ${Math.round((guardado / entradas) * 100)}% do que entrou`}.
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <button className="btn-ghost" onClick={() => setAberto({ tela: 'guardar' })}>Guardar dinheiro</button>
+                    <Link className="inline-flex min-h-11 items-center font-bold text-cobalto underline" to="/financeiro/cofrinho">Ver cofrinho</Link>
+                  </div>
+                </section>
+              )}
             </div>
             <section>
               <h2 className="titulo mb-3">Para onde vai o dinheiro</h2>
@@ -191,6 +213,11 @@ export function ResumoFinanceiro() {
             categorias={categorias}
             onSalvo={salvo}
           />
+        </Modal>
+      )}
+      {aberto?.tela === 'guardar' && cofre.dados && (
+        <Modal titulo="Guardar dinheiro" onClose={() => setAberto(null)}>
+          <MovCofrinhoForm tipo="guardar" cofrinhos={cofrinhos} taxas={cofre.dados.taxas} contas={contas} onPronto={salvo} />
         </Modal>
       )}
       {aberto?.tela === 'conta' && (
