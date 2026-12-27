@@ -1,28 +1,32 @@
 @import "tailwindcss";
-@import "@fontsource-variable/bricolage-grotesque/opsz.css";
+@import "@fontsource-variable/inter/index.css";
 
 @theme {
-  --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-tinta: #14204a;
-  --color-cobalto: #1d3fbb;
-  --color-manga: #ffc43d;
-  --color-rosa: #ffd2e0;
-  --color-ceu: #b4c5f8;
-  --color-claro: #dce4ff;
-  --color-nevoa: #eef1fa;
-  --color-suave: #4d5880;
-  --color-alerta: #a81e4a;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --radius: 0.625rem;
+  /* Paleta WM•OS. Os nomes vêm do visual anterior: valem pelo papel de cada cor, não pelo tom. */
+  --color-tinta: #12182b; /* azul-marinho: texto */
+  --color-cobalto: #12182b; /* azul-marinho: cabeçalho, links e o que já foi feito */
+  --color-manga: #f2b8a0; /* salmão: ação principal e o que falta pagar */
+  --color-ouro: #dcae6a;
+  --color-rosa: #ecd2d8; /* vinho claro: atraso e erro */
+  --color-ceu: #b5c1d0;
+  --color-claro: #dbe2ea;
+  --color-nevoa: #e9eef3;
+  --color-fundo: #f5f7fa; /* off-white: fundo da página */
+  --color-suave: #55647a; /* cinza slate: texto secundário */
+  --color-alerta: #7d2440; /* vinho */
 }
 
 :root {
   color-scheme: light;
 }
 body {
-  @apply bg-white font-sans text-tinta antialiased;
+  @apply bg-fundo font-sans text-tinta antialiased;
 }
 @layer base {
   :focus-visible {
-    outline: 3px solid #e0527f;
+    outline: 3px solid #607189;
     outline-offset: 2px;
   }
 }
@@ -36,7 +40,7 @@ body {
   @apply btn bg-manga text-tinta hover:brightness-95;
 }
 @utility btn-escuro {
-  @apply btn bg-tinta text-white hover:bg-cobalto;
+  @apply btn bg-tinta text-white hover:bg-[#2a3450];
 }
 @utility btn-ghost {
   @apply btn bg-claro text-tinta hover:bg-ceu;
@@ -48,7 +52,7 @@ body {
   @apply btn text-alerta hover:bg-rosa;
 }
 @utility input {
-  @apply min-h-11 w-full rounded border border-[#7f8ab3] bg-white px-3 py-2 text-base text-tinta outline-none focus:border-cobalto focus:ring-2 focus:ring-ceu;
+  @apply min-h-11 w-full rounded border border-[#7c8a9d] bg-white px-3 py-2 text-base text-tinta outline-none focus:border-cobalto focus:ring-2 focus:ring-ceu;
 }
 @utility label {
   @apply mb-1 block text-sm font-semibold;
@@ -58,4 +62,58 @@ body {
 }
 @utility vazio {
   @apply rounded bg-nevoa p-6 text-center;
+}
+
+/* Cartão branco sobre o fundo claro. */
+@utility cartao {
+  @apply rounded-xl border border-claro bg-white;
+}
+/* Linhas finas de planta no canto da tela de entrada. */
+@utility linhas {
+  background-image: linear-gradient(#ffffff1f, #ffffff1f), linear-gradient(#ffffff1f, #ffffff1f), linear-gradient(#ffffff1f, #ffffff1f);
+  background-repeat: no-repeat;
+  background-size: 1px 100%, 1px 100%, 26rem 1px;
+  background-position: right 11rem top, right 5rem top, right 0 top 2.5rem;
+}
+
+/* Animações: poucas, curtas e só para mostrar o que mudou. */
+@keyframes surgir {
+  from { opacity: 0; transform: scale(0.92); }
+}
+@keyframes crescer {
+  from { transform: scaleX(0); }
+}
+@keyframes subir {
+  from { opacity: 0; transform: translateY(1.5rem); }
+}
+@keyframes telhado {
+  from { opacity: 0; transform: translateY(-28%); }
+}
+@utility anima-surgir {
+  animation: surgir 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@utility anima-crescer {
+  transform-origin: left;
+  animation: crescer 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@utility anima-subir {
+  animation: subir 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@utility anima-telhado {
+  animation: telhado 0.6s 0.15s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+/* Ao trocar de área, o destaque do menu desliza até o item novo. */
+::view-transition-group(area) {
+  animation-duration: 0.3s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.16s;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Avatar } from '../../../components/Avatar'
 import { Erro } from '../../../components/Erro'
 import { Icone } from '../../../components/Icone'
 import { LigarContas } from '../../../components/LigarContas'
@@ -208,6 +209,7 @@ function LinhaGasto({ g, grupo, onAbrir }: { g: Gasto; grupo: Grupo; onAbrir: ()
   const texto = (
     <>
       <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{diaMes(quando(g)!)}</span>
+      <Avatar pessoa={g.pago_por === grupo.eu.id ? grupo.eu : grupo.outro} />
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-[17px] font-semibold ${g.apagado_em ? 'line-through' : ''}`}>{g.descricao}</span>
         <span className="flex flex-wrap gap-x-3 text-sm text-suave">

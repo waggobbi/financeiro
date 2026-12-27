@@ -7,8 +7,8 @@ const COR: Record<Estado, string> = {
   pagar: 'bg-manga',
   receber: 'bg-ceu',
   entrou: 'bg-cobalto text-white',
-  saiu: 'bg-rosa',
-  livre: 'bg-nevoa',
+  saiu: 'bg-claro',
+  livre: 'bg-white border border-claro',
 }
 const LEGENDA: [Estado, string][] = [['entrou', 'Entrou'], ['saiu', 'Saiu'], ['pagar', 'Falta pagar'], ['receber', 'A receber']]
 const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
@@ -32,7 +32,7 @@ export function Calendario({ mes, itens, onDia }: { mes: string; itens: Lancamen
 
   return (
     <div>
-      <div className="grid grid-cols-7 gap-1">
+      <div key={mes} className="grid grid-cols-7 gap-1">
         {SEMANA.map((d) => <div key={d} className="pb-1 pl-0.5 text-[15px] font-semibold">{d}</div>)}
         {Array.from({ length: folga }, (_, i) => <div key={`f${i}`} />)}
         {Array.from({ length: ultimo }, (_, i) => {
@@ -47,7 +47,8 @@ export function Calendario({ mes, itens, onDia }: { mes: string; itens: Lancamen
               onClick={() => onDia(data)}
               title={resumo || undefined}
               aria-label={`Dia ${i + 1}${data === h ? ', hoje' : ''}: ${resumo || 'nenhum lançamento'}`}
-              className={`flex h-13 cursor-pointer flex-col items-start justify-between overflow-hidden rounded p-1.5 text-left transition hover:brightness-95 sm:h-[88px] sm:px-2 ${COR[estado]} ${data === h ? 'shadow-[inset_0_0_0_3px_var(--color-tinta)]' : ''}`}
+              style={{ animationDelay: `${(folga + i) * 7}ms` }}
+              className={`anima-surgir flex h-13 cursor-pointer flex-col items-start justify-between overflow-hidden rounded p-1.5 text-left transition hover:brightness-95 sm:h-[88px] sm:px-2 ${COR[estado]} ${data === h ? 'shadow-[inset_0_0_0_3px_var(--color-tinta)]' : ''}`}
             >
               <span className="font-bold leading-tight">{i + 1}</span>
               {principal && (

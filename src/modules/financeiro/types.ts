@@ -140,4 +140,4 @@ export const TIPOS_CONTA: Record<Conta['tipo'], string> = {
   outro: 'Outro',
 }
 
-export const CONTA_NOVA: Partial<Conta> = { tipo: 'corrente', cor: '#1d3fbb', ativo: true, saldo_inicial: 0 }
+export const CONTA_NOVA: Partial<Conta> = { tipo: 'corrente', cor: '#12182b', ativo: true, saldo_inicial: 0 }

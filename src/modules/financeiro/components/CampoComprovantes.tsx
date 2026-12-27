@@ -48,7 +48,7 @@ export function CampoComprovantes({ c }: { c: ReturnType<typeof useComprovantes>
           <button type="button" className={tirar} aria-label={`Tirar ${f.name}`} onClick={() => c.tirar(f)}><Icone nome="fechar" /></button>
         </div>
       ))}
-      <label className="btn-ghost w-full focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-[#e0527f]">
+      <label className="btn-ghost w-full focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-[#607189]">
         <Icone nome="clipe" />Anexar foto ou PDF
         <input
           type="file"

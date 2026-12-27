@@ -2,10 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { Erro } from '../components/Erro'
+import { Nome, Simbolo } from '../components/Marca'
 import { linkVencido, supabase, supabaseConfigurado } from '../lib/supabase'
-
-const [M, R, B, C] = ['bg-manga', 'bg-rosa', 'bg-white', 'bg-white/15']
-const MOSAICO = [C, C, R, C, C, B, C, C, R, C, C, M, C, C, R, C, C, B, C, C, R, C, C, R, C, M, M, C]
 
 export function Login() {
   const { session } = useAuth()
@@ -36,14 +34,13 @@ export function Login() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-8 bg-cobalto p-4 lg:flex-row lg:gap-24">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-8 bg-cobalto p-4 lg:linhas lg:flex-row lg:gap-24">
       <div className="w-full max-w-sm text-white lg:max-w-md">
-        <h1 className="text-[56px] font-extrabold leading-[0.9] tracking-[-0.045em] lg:text-[96px]">Hub Pessoal</h1>
-        <div aria-hidden="true" className="mt-10 hidden grid-cols-7 gap-1 lg:grid">
-          {MOSAICO.map((cor, i) => <div key={i} className={`aspect-square rounded ${cor}`} />)}
-        </div>
+        <div className="mb-6 lg:mb-10"><Simbolo altura={72} /></div>
+        <h1 className="text-[56px] font-extrabold leading-[0.9] tracking-[-0.045em] lg:text-[96px]"><Nome /></h1>
+        <p className="mt-3 text-lg text-ceu lg:text-2xl">Home Operating System</p>
       </div>
-      <form onSubmit={enviar} className="w-full max-w-sm space-y-4 rounded-lg bg-white p-6 sm:p-8">
+      <form onSubmit={enviar} className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 sm:p-8">
         <h2 className="text-2xl font-extrabold tracking-tight">{modo === 'entrar' ? 'Entrar' : 'Recuperar senha'}</h2>
         {!supabaseConfigurado && (
           <Erro msg="Supabase não configurado: defina VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY." />

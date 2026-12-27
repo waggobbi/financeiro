@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { Erro } from '../../../components/Erro'
+import { IconeModulo } from '../../../components/IconeModulo'
 import { dataBR, hoje, limitesMes, mesAtual, moeda } from '../../../lib/format'
 import { listarContas, listarLancamentos, useCarregar } from '../api'
 import { agruparFaturas } from '../faturas'
@@ -14,8 +15,8 @@ export function BlocoFinanceiro() {
   }, [fim])
   const vencidas = dados?.filter((l) => l.data_vencimento < h).length ?? 0
   return (
-    <section className="flex flex-col rounded bg-manga p-5 sm:p-6">
-      <h2 className="text-2xl font-extrabold tracking-tight">Financeiro</h2>
+    <section className="cartao flex flex-col p-5 sm:p-6">
+      <h2 className="flex items-center gap-3.5 text-2xl font-extrabold tracking-tight"><IconeModulo id="financeiro" />Financeiro</h2>
       <Erro msg={erro} />
       {dados && (
         <>

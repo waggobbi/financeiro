@@ -195,7 +195,7 @@ function BlocoCartao({ c, nos, atual, compras, pagamentos, alterados, hoje: h, o
           {c.limite != null && c.limite > 0 && (
             <span className="mt-4 block w-full text-sm">
               <span className={`mb-1.5 block h-2 overflow-hidden rounded-sm ${atual ? 'bg-white/20' : 'bg-white'}`}>
-                <span className={`block h-full ${usado > c.limite ? 'bg-[#e0527f]' : atual ? 'bg-manga' : 'bg-cobalto'}`} style={{ width: `${Math.max(0, Math.min(100, (usado / c.limite) * 100))}%` }} />
+                <span className={`block h-full ${usado > c.limite ? 'bg-alerta' : atual ? 'bg-manga' : 'bg-cobalto'}`} style={{ width: `${Math.max(0, Math.min(100, (usado / c.limite) * 100))}%` }} />
               </span>
               {usado > c.limite ? `Passou ${moeda(usado - c.limite)} do limite` : `${moeda(c.limite - usado)} livres de ${moeda(c.limite)}`}
             </span>

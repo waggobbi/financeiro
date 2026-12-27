@@ -11,7 +11,7 @@
     "teste:privacidade": "node supabase/testes/privacidade.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^6.0.1",
+    "@fontsource-variable/inter": "^6.0.1",
     "@supabase/supabase-js": "^2.120.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
