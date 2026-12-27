@@ -5,7 +5,7 @@ import { Icone } from '../../../components/Icone'
 import { Modal } from '../../../components/Modal'
 import { dataBR, hoje, moeda } from '../../../lib/format'
 import { excluirLancamento, marcarPago } from '../api'
-import { linkFatura } from '../faturas'
+import { linkFatura, linkGasto } from '../faturas'
 import type { Categoria, Conta, Lancamento } from '../types'
 import { LancamentoForm } from './LancamentoForm'
 import { Marcas } from './Marcas'
@@ -50,7 +50,7 @@ export function ListaLancamentos({
           const conta = l.conta_id ? contaMap[l.conta_id] : null
           const pendente = !l.data_pagamento
           const atrasado = pendente && l.data_vencimento < h
-          if (l.fatura) return <LinhaCartao key={l.id} l={l} atrasado={atrasado} cat={cat} conta={conta} />
+          if (l.fatura || l.nos_gasto_id) return <LinhaLigada key={l.id} l={l} atrasado={atrasado} cat={cat} conta={conta} />
           return (
             <div key={l.id} className="flex items-center gap-2 py-2 sm:gap-3">
               <button
@@ -101,11 +101,11 @@ export function ListaLancamentos({
   )
 }
 
-/** Compra ou fatura de cartão: paga-se e edita-se na tela Cartões. */
-function LinhaCartao({ l, atrasado, cat, conta }: { l: Lancamento; atrasado: boolean; cat: Categoria | null; conta: Conta | null }) {
+/** Compra ou fatura de cartão, ou gasto do Nós: paga-se e edita-se na tela de origem. */
+function LinhaLigada({ l, atrasado, cat, conta }: { l: Lancamento; atrasado: boolean; cat: Categoria | null; conta: Conta | null }) {
   return (
-    <Link to={linkFatura(l)} className="flex min-h-15 items-center gap-2 py-2 hover:bg-nevoa sm:gap-3">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded bg-claro text-cobalto"><Icone nome="cartao" /></span>
+    <Link to={l.nos_gasto_id ? linkGasto(l) : linkFatura(l)} className="flex min-h-15 items-center gap-2 py-2 hover:bg-nevoa sm:gap-3">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded bg-claro text-cobalto"><Icone nome={l.nos_gasto_id ? 'nos' : 'cartao'} /></span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[17px] font-semibold">{l.descricao}</span>
         <span className="flex flex-wrap gap-x-3 text-sm text-suave">
@@ -117,10 +117,11 @@ function LinhaCartao({ l, atrasado, cat, conta }: { l: Lancamento; atrasado: boo
           {l.parcela_num != null && <span>parcela {l.parcela_num}</span>}
           {l.assinatura_id && <span>todo mês</span>}
           {cat && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: cat.cor }} />{cat.nome}</span>}
-          {conta && l.data_compra && <span>{conta.nome}</span>}
+          {l.nos_gasto_id && <span className="rounded-[3px] bg-ceu px-1.5 font-semibold text-tinta">Nós</span>}
+          {conta && (l.data_compra || l.nos_gasto_id) && <span>{conta.nome}</span>}
           {!l.data_pagamento && l.valor_pago > 0 && <span className="font-semibold text-cobalto">já pagou {moeda(l.valor_pago)}</span>}
           <Marcas l={l} />
-          {l.valor_compra != null && <span>metade de {moeda(l.valor_compra)}</span>}
+          {l.valor_compra != null && l.valor_compra !== l.valor && <span>metade de {moeda(l.valor_compra)}</span>}
         </span>
       </span>
       <span className={`whitespace-nowrap text-right text-[17px] font-bold tabular-nums ${l.tipo === 'entrada' ? 'text-cobalto' : ''}`}>

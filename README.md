@@ -74,6 +74,14 @@ O administrador é o primeiro usuário que já existia quando a migração `0008
 insert into public.hub_admins (user_id) select id from auth.users where email = 'voce@exemplo.com';
 ```
 
+### Grupo e Nós
+Duas pessoas ligam as contas pela tela **Nós** (convite e aceite, migração `0009`). O grupo vale para o hub todo: tabela
+compartilhada tem `grupo_id` e a regra `using (grupo_id = (select public.hub_meu_grupo()))`.
+
+As tabelas `fin_*` continuam só do dono. O módulo Nós (`0011`) guarda o que é dos dois em `nos_*`, que o site só lê; toda
+gravação passa por funções do banco. Cada gasto gera um lançamento com a parte de cada pessoa e, para quem pagou, uma
+transferência com o que adiantou. Rode `npm run teste:privacidade` depois de mexer em qualquer tabela.
+
 ## Como adicionar um módulo
 1. Crie `src/modules/<nome>/index.tsx` exportando um `HubModule` (nome, páginas, bloco da página Início e rotas).
 2. Registre em `src/modules/registry.ts`.

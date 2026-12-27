@@ -1,0 +1,199 @@
+import { useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
+import { Erro } from '../../../components/Erro'
+import { Icone } from '../../../components/Icone'
+import { LigarContas } from '../../../components/LigarContas'
+import { Modal } from '../../../components/Modal'
+import { Carregando, Corpo, Numero, SeletorMes, Topo } from '../../../components/Pagina'
+import { encerrarGrupo, type Grupo } from '../../../lib/grupo'
+import { dataBR, hoje, mesAtual, moeda, nomeMes } from '../../../lib/format'
+import { useCadastros, useCarregar } from '../../financeiro/api'
+import { AcertoForm, ConfirmarForm, TabelaConta } from '../components/AcertoForm'
+import { GastoModal } from '../components/GastoModal'
+import { apagarAcerto, carregarNos, contaDoMes, parte, pedirCorrecao, saldoAgora, type Acerto, type Gasto } from '../nos'
+
+const diaMes = (data: string) => dataBR(data).slice(0, 5)
+
+export function Nos() {
+  const [sp, setSp] = useSearchParams()
+  const mes = sp.get('mes') ?? mesAtual()
+  const cad = useCadastros()
+  const nos = useCarregar(carregarNos, [])
+  const [tela, setTela] = useState<'fechar' | Acerto | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+
+  if (cad.erro || nos.erro) return <Corpo><Erro msg={cad.erro ?? nos.erro} /></Corpo>
+  if (!cad.dados || !nos.dados) return <Carregando />
+  const { grupo, gastos, acertos } = nos.dados
+  if (!grupo)
+    return (
+      <>
+        <Topo titulo="Nós" />
+        <Corpo><LigarContas /></Corpo>
+      </>
+    )
+
+  const { contas, categorias } = cad.dados
+  const { eu, outro } = grupo
+  const h = hoje()
+  const saldo = saldoAgora(gastos, acertos, grupo)
+  const conta = contaDoMes(gastos, acertos, grupo, mes)
+  const nome = nomeMes(mes).split(' ')[0].toLowerCase()
+  const aberto = gastos.find((g) => g.id === sp.get('gasto') && !g.apagado_em)
+  const abrir = (id: string | null) => setSp({ ...(sp.get('mes') ? { mes } : {}), ...(id ? { gasto: id } : {}) })
+
+  const previstos = gastos
+    .filter((g) => !g.data_pagamento && !g.apagado_em && (g.data_vencimento.startsWith(mes) || (mes === mesAtual() && g.data_vencimento < h)))
+    .sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento))
+  const feitos = [
+    ...gastos.filter((g) => g.data_pagamento?.startsWith(mes)).map((g) => ({ data: g.data_pagamento!, g, a: null })),
+    ...acertos.filter((a) => a.data.startsWith(mes)).map((a) => ({ data: a.data, g: null, a })),
+  ].sort((a, b) => b.data.localeCompare(a.data))
+  const aConfirmar = acertos.filter((a) => !a.confirmado_em && a.registrado_por !== eu.id)
+  const correcoes = gastos.filter((g) => g.correcao && g.lancado_por === eu.id && !g.apagado_em)
+
+  const pronto = () => (setTela(null), abrir(null), nos.recarregar())
+  async function acao(f: () => Promise<void>) {
+    try {
+      setErro(null)
+      await f()
+      nos.recarregar()
+    } catch (e) {
+      setErro((e as Error).message)
+    }
+  }
+
+  return (
+    <>
+      <Topo titulo={`Nós em ${nome}`} acoes={<SeletorMes mes={mes} onMudar={(m) => setSp({ mes: m })} />}>
+        <Numero rotulo={saldo === 0 ? 'Ninguém deve nada' : saldo < 0 ? `Você deve a ${outro.nome}` : `${outro.nome} deve a você`} valor={moeda(Math.abs(saldo))} destaque />
+      </Topo>
+      <Corpo>
+        <Erro msg={erro} />
+        <div className="space-y-2 empty:hidden [&:not(:empty)]:mb-8">
+          {aConfirmar.map((a) => (
+            <Aviso key={a.id} texto={<>{outro.nome} registrou que {a.de === eu.id ? 'você pagou' : 'pagou a você'} <strong>{moeda(a.valor)}</strong> em {dataBR(a.data)}.</>}>
+              <button className="btn-escuro" onClick={() => setTela(a)}>Confirmar</button>
+              <button className="btn bg-white/60 hover:bg-white" onClick={() => confirm('Apagar este registro? O valor volta para a conta.') && acao(() => apagarAcerto(a.id))}>Não está certo</button>
+            </Aviso>
+          ))}
+          {correcoes.map((g) => (
+            <Aviso key={g.id} texto={<>{outro.nome} pediu correção em <strong>{g.descricao}</strong>: {g.correcao}</>}>
+              <button className="btn-escuro" onClick={() => abrir(g.id)}>Abrir</button>
+              <button className="btn bg-white/60 hover:bg-white" onClick={() => acao(() => pedirCorrecao(g.id, null))}>Está certo assim</button>
+            </Aviso>
+          ))}
+        </div>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-9 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <section className="lg:order-2">
+            <h2 className="titulo mb-3">A conta de {nome}</h2>
+            {conta.linhas.length === 0 ? <p>Nada entrou na conta até aqui.</p> : <TabelaConta {...conta} grupo={grupo} />}
+            {mes !== mesAtual() && conta.total !== saldo && <p className="mt-3 text-sm">Esta era a conta no fim de {nome}. O número no alto é o de hoje.</p>}
+            <button className="btn-primary mt-4" onClick={() => setTela('fechar')}>Fechar o mês</button>
+          </section>
+          <div className="space-y-9">
+            {previstos.length > 0 && (
+              <section>
+                <h2 className="titulo mb-3">A pagar</h2>
+                <div className="divide-y divide-claro border-y border-claro">
+                  {previstos.map((g) => (
+                    <div key={g.id} className="flex items-center gap-3 py-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[17px] font-semibold">{g.descricao}</span>
+                        <span className="text-sm text-suave">
+                          <span className={g.data_vencimento < h ? 'font-bold text-alerta' : ''}>{g.data_vencimento < h ? 'Venceu' : 'Vence'} {diaMes(g.data_vencimento)}</span>
+                          , {g.pago_por === eu.id ? 'você costuma pagar' : `${outro.nome} costuma pagar`}
+                        </span>
+                      </span>
+                      <span className="text-[17px] font-bold tabular-nums whitespace-nowrap">{moeda(g.valor)}</span>
+                      <button className="btn-escuro px-3.5" aria-label={`Pagar ${g.descricao}`} onClick={() => abrir(g.id)}>Pagar</button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            <section>
+              <h2 className="titulo mb-3">O que já foi pago</h2>
+              {feitos.length === 0 ? (
+                <div className="vazio">Nenhum gasto dos dois em {nome}. Use “Novo gasto” para lançar o primeiro.</div>
+              ) : (
+                <div className="divide-y divide-claro border-y border-claro">
+                  {feitos.map(({ g, a }) => (g ? <LinhaGasto key={g.id} g={g} grupo={grupo} onAbrir={() => abrir(g.id)} /> : (
+                    <LinhaAcerto key={a!.id} a={a!} grupo={grupo} onApagar={() => confirm('Apagar este pagamento? O valor volta para a conta.') && acao(() => apagarAcerto(a!.id))} />
+                  )))}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+        <details className="mt-12 text-suave">
+          <summary className="flex min-h-11 cursor-pointer items-center">Parar de compartilhar com {outro.nome}</summary>
+          <p className="max-w-xl">Cada um fica com a própria parte no seu financeiro. As contas ainda não pagas e a soma do que um deve ao outro somem do hub, e isso não dá para desfazer.</p>
+          <button
+            className="btn-danger mt-2"
+            onClick={() => confirm(`Parar de compartilhar com ${outro.nome}? ${saldo === 0 ? '' : `Ainda há ${moeda(Math.abs(saldo))} em aberto. `}Não dá para desfazer.`) && acao(encerrarGrupo)}
+          >
+            Parar de compartilhar
+          </button>
+        </details>
+      </Corpo>
+
+      {aberto && <GastoModal key={aberto.id} grupo={grupo} gasto={aberto} contas={contas} categorias={categorias} onFechar={() => abrir(null)} onPronto={pronto} />}
+      {tela === 'fechar' && (
+        <Modal titulo="Fechar o mês" onClose={() => setTela(null)}>
+          <div className="mb-5"><TabelaConta {...contaDoMes(gastos, acertos, grupo, mesAtual())} grupo={grupo} /></div>
+          <AcertoForm grupo={grupo} saldo={saldo} contas={contas} onPronto={pronto} />
+        </Modal>
+      )}
+      {tela && tela !== 'fechar' && (
+        <Modal titulo="Confirmar pagamento" onClose={() => setTela(null)}>
+          <ConfirmarForm acerto={tela} grupo={grupo} contas={contas} onPronto={pronto} />
+        </Modal>
+      )}
+    </>
+  )
+}
+
+function Aviso({ texto, children }: { texto: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded bg-manga p-4">
+      <p className="min-w-0 flex-1 basis-60 break-words">{texto}</p>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </div>
+  )
+}
+
+function LinhaGasto({ g, grupo, onAbrir }: { g: Gasto; grupo: Grupo; onAbrir: () => void }) {
+  const minha = parte(g, grupo.eu.id)
+  const texto = (
+    <>
+      <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{diaMes(g.data_pagamento!)}</span>
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate text-[17px] font-semibold ${g.apagado_em ? 'line-through' : ''}`}>{g.descricao}</span>
+        <span className="flex flex-wrap gap-x-3 text-sm text-suave">
+          <span className={`rounded-[3px] px-1.5 font-semibold text-tinta ${g.pago_por === grupo.eu.id ? 'bg-ceu' : 'bg-rosa'}`}>{g.pago_por === grupo.eu.id ? 'Você pagou' : `${grupo.outro.nome} pagou`}</span>
+          {g.apagado_em ? <span>Apagado, não conta mais</span> : <span>{minha === 0 ? `Só de ${grupo.outro.nome}` : minha === g.valor ? 'Só seu' : `Sua parte ${moeda(minha)}`}</span>}
+          {g.valor_anterior != null && !g.apagado_em && <span>Corrigido, era {moeda(g.valor_anterior)}</span>}
+          {g.correcao && <span className="font-semibold text-alerta">Correção pedida</span>}
+        </span>
+      </span>
+      <span className={`text-[17px] font-bold tabular-nums whitespace-nowrap ${g.apagado_em ? 'line-through' : ''}`}>{moeda(g.valor)}</span>
+    </>
+  )
+  if (g.apagado_em) return <div className="flex min-h-15 items-center gap-3 py-2 text-suave">{texto}</div>
+  return <button className="flex min-h-15 w-full cursor-pointer items-center gap-3 py-2 text-left hover:bg-nevoa" onClick={onAbrir}>{texto}</button>
+}
+
+function LinhaAcerto({ a, grupo, onApagar }: { a: Acerto; grupo: Grupo; onApagar: () => void }) {
+  return (
+    <div className="flex min-h-15 items-center gap-3 bg-claro py-2">
+      <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{diaMes(a.data)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[17px] font-semibold">{a.de === grupo.eu.id ? `Você pagou a ${grupo.outro.nome}` : `${grupo.outro.nome} pagou a você`}</span>
+        <span className="text-sm text-suave">Acerto{!a.confirmado_em && ', a confirmar'}</span>
+      </span>
+      <span className="text-[17px] font-bold tabular-nums whitespace-nowrap">{moeda(a.valor)}</span>
+      {a.registrado_por === grupo.eu.id && <button className="btn-danger w-11 shrink-0 px-0" title="Apagar" aria-label={`Apagar pagamento de ${moeda(a.valor)}`} onClick={onApagar}><Icone nome="lixeira" /></button>}
+    </div>
+  )
+}

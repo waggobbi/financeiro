@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import { compras } from './compras'
 import { financeiro } from './financeiro'
+import { nos } from './nos'
 
 /**
  * Cada módulo do hub se registra aqui. Para criar um módulo novo:
@@ -24,4 +25,4 @@ export type HubModule = {
 }
 
 /** Na ordem em que aparecem no menu e na página Início. */
-export const modulos: HubModule[] = [financeiro, compras]
+export const modulos: HubModule[] = [financeiro, nos, compras]

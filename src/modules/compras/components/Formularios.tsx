@@ -107,7 +107,7 @@ export function TerminarCompra({ lista, quantos, onTerminar }: { lista: Lista; q
     const { contas, categorias } = cad.dados
     const saida = (nome: string) => categorias.find((c) => c.tipo === 'saida' && c.nome.toLowerCase() === nome.toLowerCase())
     const categoria = saida(lista.nome) ?? saida('Compras')
-    return <LancamentoForm sugestao={{ descricao: lista.nome, categoria_id: categoria?.id, pago: true }} contas={contas} categorias={categorias} onSalvo={onTerminar} />
+    return <LancamentoForm sugestao={{ descricao: lista.nome, categoria_id: categoria?.id, pago: true, compartilhado: lista.grupo_id != null }} contas={contas} categorias={categorias} onSalvo={onTerminar} />
   }
   return (
     <div className="space-y-4">

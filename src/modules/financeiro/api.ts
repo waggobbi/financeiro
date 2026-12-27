@@ -77,7 +77,8 @@ let geradas: string | null = null
 export async function gerarRecorrentes() {
   if (geradas === hoje()) return
   geradas = hoje()
-  const { error } = await supabase.rpc('fin_gerar_assinaturas')
+  const [{ error: fin }, { error: nos }] = await Promise.all([supabase.rpc('fin_gerar_assinaturas'), supabase.rpc('nos_gerar')])
+  const error = fin ?? nos
   if (error) {
     geradas = null
     console.error('Compras recorrentes:', error.message)
@@ -201,7 +202,7 @@ export async function listarTransferencias(): Promise<Transferencia[]> {
     if (d.length < 1000) return todas
   }
 }
-export async function salvarTransferencia(t: Omit<Transferencia, 'id'> & { id?: string }) {
+export async function salvarTransferencia(t: Omit<Transferencia, 'id' | 'nos_gasto_id' | 'nos_acerto_id'> & { id?: string }) {
   if (t.id) ok(await supabase.from('fin_transferencias').update(t).eq('id', t.id))
   else ok(await supabase.from('fin_transferencias').insert(t))
 }
