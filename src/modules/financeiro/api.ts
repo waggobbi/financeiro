@@ -16,7 +16,7 @@ function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
 
 export async function listarContas(): Promise<Conta[]> {
   const d = ok(await supabase.from('fin_contas').select('*').order('nome'))
-  return d.map((c: Conta) => num(c, ['saldo_inicial']))
+  return d.map((c: Conta) => num(c, ['saldo_inicial', 'limite']))
 }
 
 export async function listarSaldos(): Promise<Record<string, number>> {
