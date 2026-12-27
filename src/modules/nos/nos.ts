@@ -1,8 +1,9 @@
 import { supabase } from '../../lib/supabase'
 import { buscarGrupo, type Grupo } from '../../lib/grupo'
+import { hoje } from '../../lib/format'
 import { gerarRecorrentes } from '../financeiro/api'
 import { ehCartao } from '../financeiro/faturas'
-import type { Conta, Lancamento } from '../financeiro/types'
+import type { Conta, DeQuem, Lancamento } from '../financeiro/types'
 
 /** Um gasto dos dois. Conta, categoria e observação não ficam aqui: são só de cada um. */
 export type Gasto = {
@@ -22,7 +23,28 @@ export type Gasto = {
   alterado_em: string | null
   apagado_em: string | null
   correcao: string | null
+  /** compra em cartão dos dois: pago_por é o dono, e ela entra no acerto em entra_em, não quando a fatura é paga */
+  cartao_id: string | null
+  fatura: string | null
+  entra_em: string | null
+  parte_outro: number | null
+  estorno: boolean
+  recorrente: boolean
 }
+
+/** Cartão que um dos dois compartilhou. O dono paga a fatura ao banco. */
+export type CartaoDosDois = {
+  id: string
+  dono: string
+  nome: string
+  /** o outro vê todas as compras e o limite */
+  aberto: boolean
+  /** falso = não recebe compra nova */
+  ativo: boolean
+  /** o outro já disse qual cartão dele corresponde a este */
+  ligado: boolean
+}
+export type NosDoCartao = { grupo: Grupo; cartao: CartaoDosDois }
 
 export type ContaCasa = {
   id: string
@@ -36,8 +58,6 @@ export type ContaCasa = {
 
 /** Dinheiro que um passou ao outro. */
 export type Acerto = { id: string; de: string; para: string; registrado_por: string; valor: number; data: string; confirmado_em: string | null }
-
-export type DeQuem = 'metade' | 'eu' | 'outro'
 
 function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -55,26 +75,30 @@ async function todas<T>(tabela: string): Promise<T[]> {
 
 export async function carregarNos() {
   const grupo = await buscarGrupo()
-  if (!grupo) return { grupo: null, gastos: [], acertos: [], contas: [] }
+  if (!grupo) return { grupo: null, gastos: [], acertos: [], contas: [], cartoes: [] }
   await gerarRecorrentes()
-  const [gastos, acertos, contas] = await Promise.all([
+  const [gastos, acertos, contas, cartoes] = await Promise.all([
     todas<Gasto>('nos_gastos'),
     todas<Acerto>('nos_acertos'),
     supabase.from('nos_contas_casa').select('*').is('encerrada_em', null).order('dia').then(ok),
+    listarCartoesDosDois(),
   ])
   return {
     grupo,
-    gastos: gastos.map((g) => ({ ...g, valor: Number(g.valor), valor_anterior: g.valor_anterior == null ? null : Number(g.valor_anterior) })),
+    gastos: gastos.map((g) => ({ ...g, valor: Number(g.valor), valor_anterior: g.valor_anterior == null ? null : Number(g.valor_anterior), parte_outro: g.parte_outro == null ? null : Number(g.parte_outro) })),
     acertos: acertos.map((a) => ({ ...a, valor: Number(a.valor) })),
     contas: (contas as ContaCasa[]).map((c) => ({ ...c, valor: Number(c.valor) })),
+    cartoes,
   }
 }
 
 const centavos = (v: number) => Math.round(v * 100)
 const somar = (vs: number[]) => vs.reduce((a, v) => a + centavos(v), 0) / 100
 
-/** Parte de um membro, igual a nos_parte no banco: o centavo que sobra fica com quem pagou. */
-export function parte(g: Pick<Gasto, 'valor' | 'responsavel' | 'pago_por'>, membro: string): number {
+type Repartido = Pick<Gasto, 'valor' | 'responsavel' | 'pago_por'> & Partial<Pick<Gasto, 'parte_outro' | 'estorno'>>
+/** Parte de um membro, igual a nos_parte no banco: o centavo que sobra fica com quem pagou. No cartão, a parte vem pronta. */
+export function parte(g: Repartido, membro: string): number {
+  if (g.parte_outro != null) return ((g.estorno ? -1 : 1) * (g.pago_por === membro ? centavos(g.valor) - centavos(g.parte_outro) : centavos(g.parte_outro))) / 100
   if (g.responsavel) return g.responsavel === membro ? g.valor : 0
   const maior = Math.round(centavos(g.valor) / 2)
   return (g.pago_por === membro ? maior : centavos(g.valor) - maior) / 100
@@ -86,25 +110,34 @@ export const deQuem = (responsavel: string | null, g: Grupo): DeQuem => (!respon
 export const efeito = (g: Gasto, { eu, outro }: Grupo) => (g.pago_por === eu.id ? parte(g, outro.id) : -parte(g, eu.id))
 export const efeitoAcerto = (a: Acerto, { eu }: Grupo) => (a.de === eu.id ? a.valor : -a.valor)
 
-const vale = (g: Gasto) => g.data_pagamento != null && !g.apagado_em
+/** Dia em que o gasto entra no acerto; nulo = ainda não se sabe. */
+export const quando = (g: Gasto) => (g.cartao_id ? g.entra_em : g.data_pagamento)
+const vale = (g: Gasto) => !g.apagado_em && quando(g) != null && (!g.cartao_id || quando(g)! <= hoje())
+/** O que o outro ainda vai me dever pelas parcelas das próximas faturas. Negativo = eu. */
+export const aindaVem = (gastos: Gasto[], grupo: Grupo) =>
+  somar(gastos.filter((g) => g.cartao_id && !g.recorrente && !g.apagado_em && g.entra_em! > hoje()).map((g) => efeito(g, grupo)))
 
 export type LinhaConta = { rotulo: string; cheio: number | null; efeito: number }
 
 /** A conta do mês: o que veio de antes, o que entrou e quanto deu. Total positivo = o outro me deve. */
 export function contaDoMes(gastos: Gasto[], acertos: Acerto[], grupo: Grupo, mes: string): { linhas: LinhaConta[]; total: number } {
   const { eu, outro } = grupo
-  const pagos = gastos.filter((g) => vale(g) && g.data_pagamento!.slice(0, 7) <= mes)
+  const pagos = gastos.filter((g) => vale(g) && quando(g)!.slice(0, 7) <= mes)
   const pix = acertos.filter((a) => a.data.slice(0, 7) <= mes)
   const antes = [
-    ...pagos.filter((g) => g.data_pagamento!.slice(0, 7) < mes).map((g) => efeito(g, grupo)),
+    ...pagos.filter((g) => quando(g)!.slice(0, 7) < mes).map((g) => efeito(g, grupo)),
     ...pix.filter((a) => a.data.slice(0, 7) < mes).map((a) => efeitoAcerto(a, grupo)),
   ]
   const linhas: LinhaConta[] = [{ rotulo: 'Veio dos meses anteriores', cheio: null, efeito: somar(antes) }]
   for (const [quem, nome] of [[eu, 'você'], [outro, outro.nome]] as const)
-    for (const casa of [false, true]) {
+    for (const [rotulo, serve] of [
+      [quem === eu ? 'Compras no seu cartão' : `Compras no cartão de ${nome}`, (g: Gasto) => g.cartao_id != null],
+      [`Gastos que ${nome} pagou`, (g: Gasto) => !g.cartao_id && !g.conta_casa_id],
+      [`Contas da casa que ${nome} pagou`, (g: Gasto) => g.conta_casa_id != null],
+    ] as const) {
       // gasto que é todo de quem pagou só aparece para o outro ver: não muda a conta
-      const gs = pagos.filter((g) => g.data_pagamento!.startsWith(mes) && g.pago_por === quem.id && (g.conta_casa_id != null) === casa && efeito(g, grupo) !== 0)
-      linhas.push({ rotulo: `${casa ? 'Contas da casa' : 'Gastos'} que ${nome} pagou`, cheio: somar(gs.map((g) => g.valor)), efeito: somar(gs.map((g) => efeito(g, grupo))) })
+      const gs = pagos.filter((g) => quando(g)!.startsWith(mes) && g.pago_por === quem.id && serve(g) && efeito(g, grupo) !== 0)
+      linhas.push({ rotulo, cheio: somar(gs.map((g) => (g.estorno ? -g.valor : g.valor))), efeito: somar(gs.map((g) => efeito(g, grupo))) })
     }
   for (const [de, rotulo] of [[eu, `Você passou para ${outro.nome}`], [outro, `${outro.nome} passou para você`]] as const)
     linhas.push({ rotulo, cheio: null, efeito: somar(pix.filter((a) => a.data.startsWith(mes) && a.de === de.id).map((a) => efeitoAcerto(a, grupo))) })
@@ -113,6 +146,19 @@ export function contaDoMes(gastos: Gasto[], acertos: Acerto[], grupo: Grupo, mes
 
 export const saldoAgora = (gastos: Gasto[], acertos: Acerto[], grupo: Grupo) =>
   somar([...gastos.filter(vale).map((g) => efeito(g, grupo)), ...acertos.map((a) => efeitoAcerto(a, grupo))])
+
+export const listarCartoesDosDois = async () => ok(await supabase.from('nos_cartoes').select('id, dono, nome, aberto, ativo, ligado').order('created_at')) as CartaoDosDois[]
+
+/** O que a tela de Cartões precisa saber do Nós. correcoes: gasto → pedido de correção em aberto. */
+export async function carregarCartoesNos() {
+  const grupo = await buscarGrupo()
+  if (!grupo) return { grupo: null, cartoes: [], correcoes: {} as Record<string, string> }
+  const [cartoes, pedidos] = await Promise.all([
+    listarCartoesDosDois(),
+    supabase.from('nos_gastos').select('id, correcao').not('cartao_id', 'is', null).not('correcao', 'is', null).then(ok),
+  ])
+  return { grupo, cartoes, correcoes: Object.fromEntries((pedidos as { id: string; correcao: string }[]).map((g) => [g.id, g.correcao])) }
+}
 
 export type DadosGasto = {
   descricao: string
@@ -171,5 +217,10 @@ export const encerrarContaCasa = (id: string) => chamar('nos_encerrar_conta_casa
 export const registrarAcerto = (recebi: boolean, valor: number, data: string, contaId: string | null) => chamar('nos_registrar_acerto', { p_recebi: recebi, p_valor: valor, p_data: data, p_conta: contaId })
 export const confirmarAcerto = (id: string, contaId: string | null) => chamar('nos_confirmar_acerto', { p_id: id, p_conta: contaId })
 export const apagarAcerto = (id: string) => chamar('nos_apagar_acerto', { p_id: id })
+
+export const compartilharCartao = (contaId: string, aberto: boolean) => chamar('nos_compartilhar_cartao', { p_conta: contaId, p_aberto: aberto })
+export const pararCartao = (contaId: string) => chamar('nos_parar_cartao', { p_conta: contaId })
+/** contaId nulo = cria um cartão novo; fora = compras que continuam só minhas. */
+export const ligarCartao = (cartaoId: string, contaId: string | null, fora: string[]) => chamar('nos_ligar_cartao', { p_cartao: cartaoId, p_conta: contaId, p_fora: fora })
 
 export const contaPadrao = (contas: Conta[]) => contas.find((c) => c.ativo && !ehCartao(c))?.id ?? ''

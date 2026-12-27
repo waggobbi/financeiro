@@ -26,7 +26,8 @@ export function Parcelamentos() {
   const { contas, categorias } = cad.dados
   const contaMap = Object.fromEntries(contas.map((c) => [c.id, c]))
 
-  const linhas = resumirParcelamentos(dados.dados.ps, dados.dados.parcelas)
+  // compra toda do outro, no meu cartão, não é parcelamento meu
+  const linhas = resumirParcelamentos(dados.dados.ps, dados.dados.parcelas).filter((l) => l.parcelas.length === 0 || l.parcelas.some((p) => p.valor > 0))
   const ativos = linhas.filter((l) => l.proxima)
   const finalizados = linhas.filter((l) => !l.proxima)
   const totalMensal = ativos.reduce((a, l) => a + (l.proxima?.valor ?? 0), 0)

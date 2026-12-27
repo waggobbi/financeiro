@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Erro } from '../../../components/Erro'
 import { Icone } from '../../../components/Icone'
 import { LigarContas } from '../../../components/LigarContas'
@@ -10,13 +10,14 @@ import { dataBR, hoje, mesAtual, moeda, nomeMes } from '../../../lib/format'
 import { useCadastros, useCarregar } from '../../financeiro/api'
 import { AcertoForm, ConfirmarForm, TabelaConta } from '../components/AcertoForm'
 import { GastoModal } from '../components/GastoModal'
-import { apagarAcerto, carregarNos, contaDoMes, parte, pedirCorrecao, saldoAgora, type Acerto, type Gasto } from '../nos'
+import { aindaVem, apagarAcerto, carregarNos, contaDoMes, parte, pedirCorrecao, quando, saldoAgora, type Acerto, type Gasto } from '../nos'
 
 const diaMes = (data: string) => dataBR(data).slice(0, 5)
 
 export function Nos() {
   const [sp, setSp] = useSearchParams()
   const mes = sp.get('mes') ?? mesAtual()
+  const navigate = useNavigate()
   const cad = useCadastros()
   const nos = useCarregar(carregarNos, [])
   const [tela, setTela] = useState<'fechar' | Acerto | null>(null)
@@ -24,7 +25,7 @@ export function Nos() {
 
   if (cad.erro || nos.erro) return <Corpo><Erro msg={cad.erro ?? nos.erro} /></Corpo>
   if (!cad.dados || !nos.dados) return <Carregando />
-  const { grupo, gastos, acertos } = nos.dados
+  const { grupo, gastos, acertos, cartoes } = nos.dados
   if (!grupo)
     return (
       <>
@@ -39,16 +40,23 @@ export function Nos() {
   const saldo = saldoAgora(gastos, acertos, grupo)
   const conta = contaDoMes(gastos, acertos, grupo, mes)
   const nome = nomeMes(mes).split(' ')[0].toLowerCase()
-  const aberto = gastos.find((g) => g.id === sp.get('gasto') && !g.apagado_em)
+  const aberto = gastos.find((g) => g.id === sp.get('gasto') && !g.apagado_em && !g.cartao_id)
   const abrir = (id: string | null) => setSp({ ...(sp.get('mes') ? { mes } : {}), ...(id ? { gasto: id } : {}) })
 
   const previstos = gastos
-    .filter((g) => !g.data_pagamento && !g.apagado_em && (g.data_vencimento.startsWith(mes) || (mes === mesAtual() && g.data_vencimento < h)))
+    .filter((g) => !g.cartao_id && !g.data_pagamento && !g.apagado_em && (g.data_vencimento.startsWith(mes) || (mes === mesAtual() && g.data_vencimento < h)))
     .sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento))
   const feitos = [
-    ...gastos.filter((g) => g.data_pagamento?.startsWith(mes)).map((g) => ({ data: g.data_pagamento!, g, a: null })),
+    // compra de cartão aparece somada por cartão; só a apagada aparece aqui, para explicar a mudança
+    ...gastos.filter((g) => (!g.cartao_id || g.apagado_em) && quando(g)?.startsWith(mes)).map((g) => ({ data: quando(g)!, g, a: null })),
     ...acertos.filter((a) => a.data.startsWith(mes)).map((a) => ({ data: a.data, g: null, a })),
   ].sort((a, b) => b.data.localeCompare(a.data))
+  const doCartao = cartoes
+    .map((c) => ({ c, conta: contas.find((x) => x.nos_cartao_id === c.id), gs: gastos.filter((g) => g.cartao_id === c.id && !g.apagado_em && quando(g)!.startsWith(mes) && quando(g)! <= h) }))
+    .filter(({ gs }) => gs.length > 0)
+  const vem = aindaVem(gastos, grupo)
+  const semLigar = cartoes.filter((c) => c.dono === outro.id && c.ativo && !c.ligado)
+  const abrirCompra = (g: Gasto) => navigate(`/financeiro/cartoes?cartao=${contas.find((c) => c.nos_cartao_id === g.cartao_id)?.id}&fatura=${g.fatura!.slice(0, 7)}&compra=${g.id}`)
   const aConfirmar = acertos.filter((a) => !a.confirmado_em && a.registrado_por !== eu.id)
   const correcoes = gastos.filter((g) => g.correcao && g.lancado_por === eu.id && !g.apagado_em)
 
@@ -77,9 +85,14 @@ export function Nos() {
               <button className="btn bg-white/60 hover:bg-white" onClick={() => confirm('Apagar este registro? O valor volta para a conta.') && acao(() => apagarAcerto(a.id))}>Não está certo</button>
             </Aviso>
           ))}
+          {semLigar.map((c) => (
+            <Aviso key={c.id} texto={<>{outro.nome} compartilhou o cartão <strong>{c.nome}</strong> com você.</>}>
+              <Link className="btn-escuro" to="/financeiro/cartoes">Ligar ao meu hub</Link>
+            </Aviso>
+          ))}
           {correcoes.map((g) => (
             <Aviso key={g.id} texto={<>{outro.nome} pediu correção em <strong>{g.descricao}</strong>: {g.correcao}</>}>
-              <button className="btn-escuro" onClick={() => abrir(g.id)}>Abrir</button>
+              <button className="btn-escuro" onClick={() => (g.cartao_id ? abrirCompra(g) : abrir(g.id))}>Abrir</button>
               <button className="btn bg-white/60 hover:bg-white" onClick={() => acao(() => pedirCorrecao(g.id, null))}>Está certo assim</button>
             </Aviso>
           ))}
@@ -88,6 +101,7 @@ export function Nos() {
           <section className="lg:order-2">
             <h2 className="titulo mb-3">A conta de {nome}</h2>
             {conta.linhas.length === 0 ? <p>Nada entrou na conta até aqui.</p> : <TabelaConta {...conta} grupo={grupo} />}
+            {vem !== 0 && mes === mesAtual() && <p className="mt-3 text-sm">Ainda não contam as parcelas das próximas faturas: {vem < 0 ? 'você vai dever' : `${outro.nome} vai dever`} mais <strong>{moeda(Math.abs(vem))}</strong>.</p>}
             {mes !== mesAtual() && conta.total !== saldo && <p className="mt-3 text-sm">Esta era a conta no fim de {nome}. O número no alto é o de hoje.</p>}
             <button className="btn-primary mt-4" onClick={() => setTela('fechar')}>Fechar o mês</button>
           </section>
@@ -109,6 +123,32 @@ export function Nos() {
                       <button className="btn-escuro px-3.5" aria-label={`Pagar ${g.descricao}`} onClick={() => abrir(g.id)}>Pagar</button>
                     </div>
                   ))}
+                </div>
+              </section>
+            )}
+            {doCartao.length > 0 && (
+              <section>
+                <h2 className="titulo mb-3">Nos cartões</h2>
+                <div className="divide-y divide-claro border-y border-claro">
+                  {doCartao.map(({ c, conta: k, gs }) => {
+                    const minha = gs.reduce((a, g) => a + parte(g, eu.id), 0)
+                    const dentro = (
+                      <>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[17px] font-semibold">{k?.nome ?? c.nome}</span>
+                          <span className="text-sm text-suave">{gs.length === 1 ? 'Uma compra' : `${gs.length} compras`}, {c.dono === eu.id ? 'seu cartão' : `cartão de ${outro.nome}`}</span>
+                        </span>
+                        <span className="text-right whitespace-nowrap">
+                          <span className="block text-[17px] font-bold tabular-nums">{moeda(gs.reduce((a, g) => a + (g.estorno ? -g.valor : g.valor), 0))}</span>
+                          <span className="text-sm text-suave">sua parte {moeda(minha)}</span>
+                        </span>
+                      </>
+                    )
+                    const classe = 'flex min-h-15 items-center gap-3 py-2'
+                    return k ? (
+                      <Link key={c.id} className={`${classe} hover:bg-nevoa`} to={`/financeiro/cartoes?cartao=${k.id}&fatura=${gs.map((g) => g.fatura!.slice(0, 7)).sort().at(-1)}`}>{dentro}</Link>
+                    ) : <div key={c.id} className={classe}>{dentro}</div>
+                  })}
                 </div>
               </section>
             )}
@@ -167,7 +207,7 @@ function LinhaGasto({ g, grupo, onAbrir }: { g: Gasto; grupo: Grupo; onAbrir: ()
   const minha = parte(g, grupo.eu.id)
   const texto = (
     <>
-      <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{diaMes(g.data_pagamento!)}</span>
+      <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{diaMes(quando(g)!)}</span>
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-[17px] font-semibold ${g.apagado_em ? 'line-through' : ''}`}>{g.descricao}</span>
         <span className="flex flex-wrap gap-x-3 text-sm text-suave">

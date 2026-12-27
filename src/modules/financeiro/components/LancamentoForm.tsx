@@ -2,13 +2,13 @@ import { useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
 import { useGrupo } from '../../../lib/grupo'
 import { CampoDeQuem } from '../../nos/components/Campos'
-import { salvarGasto, type DeQuem } from '../../nos/nos'
-import { divideParcelas, hoje, metade, moeda, parseValor } from '../../../lib/format'
+import { salvarGasto } from '../../nos/nos'
+import { divideParcelas, hoje, moeda, parseValor } from '../../../lib/format'
 import { criarParcelamento, excluirLancamento, salvarLancamento } from '../api'
-import { criarAssinatura, criarCompra, faturaPara } from '../cartoes'
+import { criarAssinatura, criarCompra, faturaPara, repartir } from '../cartoes'
 import { trocarLancamento, useComprovantes } from '../comprovantes'
 import { cartaoConfigurado, ehCartao } from '../faturas'
-import type { Categoria, Conta, Lancamento, Tipo } from '../types'
+import type { Categoria, Conta, Lancamento, Tipo, DeQuem } from '../types'
 import { CampoComprovantes } from './CampoComprovantes'
 import { CampoEtiquetas } from './CampoEtiquetas'
 import { Divisao } from './Divisao'
@@ -60,12 +60,14 @@ export function LancamentoForm({
   const noCartao = conta != null && ehCartao(conta)
   // no cartão, "todo mês" é uma compra recorrente, sem número de meses
   const assinatura = noCartao && repetir === 'recorrente'
-  const podeCompartilhar = grupo != null && tipo === 'saida' && !noCartao && repetir === 'nao' && !inicial?.parcelamento_id
-  const dosDois = podeCompartilhar && compartilhado
+  const podeCompartilhar = grupo != null && tipo === 'saida' && !inicial?.parcelamento_id && (noCartao ? conta.nos_cartao_id != null : repetir === 'nao')
+  // no cartão do outro, tudo o que lanço é visto por ele, que paga a fatura
+  const noDoOutro = podeCompartilhar && noCartao && conta.de_terceiro
+  const dosDois = podeCompartilhar && (compartilhado || noDoOutro)
   const cats = categorias.filter((c) => c.tipo === tipo)
   const v = parseValor(valor)
-  const dividida = divididaMarcada && noCartao && conta.de_terceiro
-  const minha = dividida ? metade(v) : v
+  const dividida = divididaMarcada && noCartao && conta.de_terceiro && !dosDois
+  const minha = repartir(v, dosDois && noCartao ? quem : dividida ? 'metade' : 'eu')
   const parcelas = Math.max(1, Math.min(360, Number(n) || 1))
 
   async function enviar(e: FormEvent) {
@@ -74,7 +76,7 @@ export function LancamentoForm({
     if (!(v > 0)) return setErro('Informe um valor maior que zero.')
     if (noCartao && !cartaoConfigurado(conta)) return setErro(`Informe o fechamento e o vencimento do ${conta.nome} em Cartões antes de lançar.`)
     if (assinatura && tipo === 'entrada') return setErro('Entrada no cartão é um estorno e não se repete. Escolha "Não" em Repetir.')
-    if (dosDois && pago && dataPag > hoje()) return setErro('Em um gasto compartilhado, a data do pagamento não pode ser futura.')
+    if (dosDois && !noCartao && pago && dataPag > hoje()) return setErro('Em um gasto compartilhado, a data do pagamento não pode ser futura.')
     setSalvando(true)
     setErro(null)
     try {
@@ -88,7 +90,7 @@ export function LancamentoForm({
       }
       if (id) {
         // já salvou antes e só o envio do comprovante falhou
-      } else if (dosDois) {
+      } else if (dosDois && !noCartao) {
         id = await salvarGasto(null, { ...comum, valor: v, data_vencimento: venc, data_pagamento: pago ? dataPag : null, deQuem: quem, observacao: obs || null })
         if (inicial) await (id ? trocarLancamento(inicial.id, id) : excluirLancamento(inicial.id))
       } else if (assinatura) {
@@ -96,7 +98,8 @@ export function LancamentoForm({
           conta_id: conta.id,
           descricao: comum.descricao,
           valor: v,
-          dividida,
+          dividida: minha.valor_compra != null && minha.valor > 0,
+          nos_de_quem: dosDois ? quem : null,
           categoria_id: comum.categoria_id,
           observacao: obs || null,
           etiquetas,
@@ -109,18 +112,19 @@ export function LancamentoForm({
           conta_id: conta.id,
           observacao: obs || null,
           data_compra: venc,
+          nos_de_quem: dosDois ? quem : null,
           fatura: await faturaPara(conta, venc),
-          valores: repetir === 'parcelado' ? divideParcelas(minha, parcelas) : [minha],
-          valoresCompra: dividida ? (repetir === 'parcelado' ? divideParcelas(v, parcelas) : [v]) : null,
-          parcelado: repetir === 'parcelado' ? { total: parcelas, primeira: 1, valorTotal: minha } : null,
+          valores: repetir === 'parcelado' ? divideParcelas(minha.valor, parcelas) : [minha.valor],
+          valoresCompra: minha.valor_compra != null ? (repetir === 'parcelado' ? divideParcelas(v, parcelas) : [v]) : null,
+          parcelado: repetir === 'parcelado' ? { total: parcelas, primeira: 1, valorTotal: minha.valor || v } : null,
         })
         if (inicial) await trocarLancamento(inicial.id, id)
       } else if (!editando && repetir !== 'nao') {
         id = await criarParcelamento({
           ...comum,
           modo: repetir,
-          valor_total: repetir === 'parcelado' ? minha : minha * parcelas,
-          valor_parcela: repetir === 'recorrente' ? minha : undefined,
+          valor_total: repetir === 'parcelado' ? v : v * parcelas,
+          valor_parcela: repetir === 'recorrente' ? v : undefined,
           num_parcelas: parcelas,
           data_primeira: venc,
           observacao: obs || null,
@@ -220,7 +224,7 @@ export function LancamentoForm({
         </label>
       </div>
 
-      {noCartao && conta.de_terceiro && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
+      {noCartao && conta.de_terceiro && !dosDois && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
       {noCartao && <p className="text-sm text-suave">Entra na fatura do cartão conforme a data da compra.</p>}
       {!noCartao && (editando || repetir === 'nao') && (
         <div className="flex flex-wrap items-center gap-3">
@@ -234,13 +238,15 @@ export function LancamentoForm({
 
       {podeCompartilhar && (
         <div className="space-y-3 rounded bg-nevoa p-3">
-          <label className="flex min-h-11 items-center gap-2">
-            <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={compartilhado} onChange={(e) => setCompartilhado(e.target.checked)} />
-            Compartilhado com {grupo.outro.nome}
-          </label>
-          {compartilhado && (
+          {!noDoOutro && (
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={compartilhado} onChange={(e) => setCompartilhado(e.target.checked)} />
+              Compartilhado com {grupo.outro.nome}
+            </label>
+          )}
+          {dosDois && (
             <>
-              <CampoDeQuem grupo={grupo} valor={quem} onMudar={setQuem} total={v} />
+              <CampoDeQuem grupo={grupo} valor={quem} onMudar={setQuem} total={v} euPago={!noDoOutro} noCartao={noCartao} />
               <p className="text-sm text-suave">{grupo.outro.nome} vê a descrição, a data e o valor. Conta, categoria, observação, etiquetas e comprovantes continuam só seus.</p>
             </>
           )}
@@ -251,7 +257,7 @@ export function LancamentoForm({
         <textarea className="input" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} />
       </label>
       <CampoEtiquetas valor={etiquetas} onMudar={setEtiquetas} />
-      {!(dosDois && quem === 'outro') && <CampoComprovantes c={comp} />}
+      {!(dosDois && !noCartao && quem === 'outro') && <CampoComprovantes c={comp} />}
       {editando && inicial?.parcelamento_id && (
         <p className="text-sm text-suave">Esta é a parcela {inicial.parcela_num}. A alteração vale só para ela.</p>
       )}

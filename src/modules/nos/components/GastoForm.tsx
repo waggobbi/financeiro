@@ -5,8 +5,8 @@ import { hoje, parseValor } from '../../../lib/format'
 import { CampoComprovantes } from '../../financeiro/components/CampoComprovantes'
 import { CampoEtiquetas } from '../../financeiro/components/CampoEtiquetas'
 import { useComprovantes } from '../../financeiro/comprovantes'
-import type { Categoria, Conta } from '../../financeiro/types'
-import { contaPadrao, apagarGasto, deQuem, desfazerPagamentoGasto, salvarGasto, type DeQuem, type Gasto, type meuLado } from '../nos'
+import type { Categoria, Conta, DeQuem } from '../../financeiro/types'
+import { contaPadrao, apagarGasto, deQuem, desfazerPagamentoGasto, salvarGasto, type Gasto, type meuLado } from '../nos'
 import { CampoCategoria, CampoConta, CampoDeQuem } from './Campos'
 
 /** Lança ou corrige um gasto meu que é dos dois. */

@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Erro } from '../../../components/Erro'
 import { Modal } from '../../../components/Modal'
-import { dataBR, hoje, metade, moeda } from '../../../lib/format'
-import { cancelarAssinatura } from '../cartoes'
+import { dataBR, hoje, moeda } from '../../../lib/format'
+import { cancelarAssinatura, repartir } from '../cartoes'
 import { aCobrar, type Cartao } from '../faturas'
+import type { NosDoCartao } from '../../nos/nos'
 import type { Assinatura, Categoria, Lancamento } from '../types'
 import { AssinaturaForm } from './AssinaturaForm'
 
@@ -13,18 +14,20 @@ export function ComprasRecorrentes({
   assinaturas,
   compras,
   categorias,
+  nos,
   onMudou,
 }: {
   cartao: Cartao
   assinaturas: Assinatura[]
   compras: Lancamento[]
   categorias: Categoria[]
+  nos: NosDoCartao | null
   onMudou: () => void
 }) {
   const [aberta, setAberta] = useState<Assinatura | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const h = hoje()
-  const minha = (a: Assinatura) => (a.dividida ? metade(a.valor) : a.valor)
+  const minha = (a: Assinatura) => repartir(a.valor, a.nos_de_quem ?? (a.dividida ? 'metade' : 'eu')).valor
   const proximaDe = (a: Assinatura) => compras.find((l) => l.assinatura_id === a.id && aCobrar(l, h))
   if (assinaturas.length === 0) return null
 
@@ -48,7 +51,7 @@ export function ComprasRecorrentes({
           <button key={a.id} className="flex min-h-11 w-full cursor-pointer items-center gap-3 py-1 text-left hover:bg-nevoa" aria-label={`Mudar ou cancelar ${a.descricao}`} onClick={() => (setErro(null), setAberta(a))}>
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">{a.descricao}</span>
-              <span className="block text-sm text-suave">Todo dia {a.dia}{a.dividida && `, metade de ${moeda(a.valor)}`}</span>
+              <span className="block text-sm text-suave">Todo dia {a.dia}{minha(a) !== a.valor && `, sua parte de ${moeda(a.valor)}`}</span>
             </span>
             <span className="font-bold tabular-nums">{moeda(minha(a))}</span>
           </button>
@@ -57,7 +60,7 @@ export function ComprasRecorrentes({
       {aberta && proxima && (
         <Modal titulo={aberta.descricao} onClose={() => setAberta(null)}>
           <Erro msg={erro} />
-          <AssinaturaForm assinatura={aberta} cobranca={proxima} cartao={cartao} categorias={categorias} onPronto={() => (setAberta(null), onMudou())} />
+          <AssinaturaForm assinatura={aberta} cobranca={proxima} cartao={cartao} categorias={categorias} nos={nos} onPronto={() => (setAberta(null), onMudou())} />
           <div className="mt-5 border-t border-claro pt-4">
             <button
               className="btn-danger"

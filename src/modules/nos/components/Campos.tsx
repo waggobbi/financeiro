@@ -1,8 +1,8 @@
 import type { Grupo } from '../../../lib/grupo'
-import { moeda } from '../../../lib/format'
+import { metade, moeda } from '../../../lib/format'
 import { ehCartao } from '../../financeiro/faturas'
-import type { Categoria, Conta } from '../../financeiro/types'
-import { parte, type DeQuem } from '../nos'
+import type { Categoria, Conta, DeQuem } from '../../financeiro/types'
+import { parte, type NosDoCartao } from '../nos'
 
 export function Opcoes<T extends string>({ rotulo, opcoes, valor, onMudar }: { rotulo: string; opcoes: [T, string][]; valor: T; onMudar: (v: T) => void }) {
   return (
@@ -20,22 +20,47 @@ export function Opcoes<T extends string>({ rotulo, opcoes, valor, onMudar }: { r
 }
 
 /** De quem é o gasto, com o efeito em reais. euPago falso = é o outro que paga. */
-export function CampoDeQuem({ grupo, valor, onMudar, total, euPago = true }: { grupo: Grupo; valor: DeQuem; onMudar: (v: DeQuem) => void; total: number; euPago?: boolean }) {
+export function CampoDeQuem({ grupo, valor, onMudar, total, euPago = true, noCartao = false }: { grupo: Grupo; valor: DeQuem; onMudar: (v: DeQuem) => void; total: number; euPago?: boolean; noCartao?: boolean }) {
   const { eu, outro } = grupo
   const quemPaga = euPago ? eu : outro
   const quemDeve = euPago ? outro : eu
-  const devido = total > 0 ? parte({ valor: total, pago_por: quemPaga.id, responsavel: valor === 'metade' ? null : valor === 'eu' ? eu.id : outro.id }, quemDeve.id) : 0
+  const ladoDevedor = euPago ? 'outro' : 'eu'
+  // no cartão, o centavo que sobra na metade fica com quem não é dono, como sempre foi
+  const devido = noCartao ? (valor === 'metade' ? metade(total) : valor === ladoDevedor ? total : 0) : total > 0 ? parte({ valor: total, pago_por: quemPaga.id, responsavel: valor === 'metade' ? null : valor === 'eu' ? eu.id : outro.id }, quemDeve.id) : 0
   return (
     <div>
-      <Opcoes rotulo="De quem é o gasto" opcoes={[['metade', 'Meio a meio'], ['eu', 'Só meu'], ['outro', `Só de ${outro.nome}`]]} valor={valor} onMudar={onMudar} />
+      <Opcoes rotulo={noCartao ? 'De quem é a compra' : 'De quem é o gasto'} opcoes={[['metade', 'Meio a meio'], ['eu', 'Só meu'], ['outro', `Só de ${outro.nome}`]]} valor={valor} onMudar={onMudar} />
       {total > 0 && (
         <p className="mt-2 text-sm">
           {devido === 0
-            ? `Não muda o acerto. ${euPago ? outro.nome : 'Você'} só vê o gasto.`
+            ? `Não muda o acerto. ${euPago ? outro.nome : 'Você'} só vê ${noCartao ? 'a compra' : 'o gasto'}.`
             : euPago
               ? <>{outro.nome} fica devendo <strong>{moeda(devido)}</strong> a você, ou esse valor é abatido do que você deve.</>
               : <>Você fica devendo <strong>{moeda(devido)}</strong> a {outro.nome}, ou esse valor é abatido do que recebe.</>}
         </p>
+      )}
+    </div>
+  )
+}
+
+/** Compra em cartão dos dois. Nulo = só eu vejo, o que só vale no cartão que é meu ou no que já existia antes de ligar. */
+export function CampoCompartilhar({ nos, valor, onMudar, total, jaExiste }: { nos: NosDoCartao; valor: DeQuem | null; onMudar: (v: DeQuem | null) => void; total: number; jaExiste: boolean }) {
+  const { grupo, cartao } = nos
+  const meu = cartao.dono === grupo.eu.id
+  const sempre = meu ? cartao.aberto : !jaExiste
+  return (
+    <div className="space-y-3 rounded bg-nevoa p-3">
+      {!sempre && (
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={valor != null} onChange={(e) => onMudar(e.target.checked ? 'metade' : null)} />
+          Compartilhada com {grupo.outro.nome}
+        </label>
+      )}
+      {valor != null && (
+        <>
+          <CampoDeQuem grupo={grupo} valor={valor} onMudar={onMudar} total={total > 0 ? total : 0} euPago={meu} noCartao />
+          <p className="text-sm text-suave">Informe o valor cheio. {grupo.outro.nome} vê a descrição, a data e o valor. Categoria, observação, etiquetas e comprovantes são só seus.</p>
+        </>
       )}
     </div>
   )

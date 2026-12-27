@@ -26,6 +26,7 @@ export function Lancamentos() {
 
   const itens = lanc.dados.filter(
     (l) =>
+      l.valor > 0 && // compra toda do outro no meu cartão não é gasto meu
       (!tipo || l.tipo === tipo) &&
       (!status || (status === 'pago') === (l.data_pagamento != null)) &&
       (!cat || l.categoria_id === cat) &&

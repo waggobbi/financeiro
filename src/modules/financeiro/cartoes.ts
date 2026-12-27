@@ -2,7 +2,7 @@ import { deslocaMes, hoje, metade, somaMeses } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
 import { COLUNAS_LANC, gerarRecorrentes, lerLancamento, type LinhaLanc } from './api'
 import { faturaAberta, faturaDaCompra, type Cartao } from './faturas'
-import type { Assinatura, FechamentoAlterado, Lancamento, PagamentoCartao, Tipo } from './types'
+import type { Assinatura, DeQuem, FechamentoAlterado, Lancamento, PagamentoCartao, Tipo } from './types'
 
 function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -26,6 +26,10 @@ export async function listarComprasCartao(): Promise<Lancamento[]> {
   }
 }
 
+/** Minha parte e, quando ela não é tudo, o valor cheio. */
+export const repartir = (cheio: number, deQuem: DeQuem) =>
+  deQuem === 'eu' ? { valor: cheio, valor_compra: null } : { valor: deQuem === 'outro' ? 0 : metade(cheio), valor_compra: cheio }
+
 export type NovaCompra = {
   conta_id: string
   tipo: Tipo
@@ -38,9 +42,11 @@ export type NovaCompra = {
   vencimentos?: string[]
   /** mês da fatura em que entra a primeira parcela lançada */
   fatura: string
+  /** em cartão dos dois; nulo = só eu vejo */
+  nos_de_quem: DeQuem | null
   /** valor de cada parcela lançada; uma só = à vista */
   valores: number[]
-  /** valor cheio de cada parcela, quando a compra é dividida */
+  /** valor cheio de cada parcela, quando a minha parte não é tudo */
   valoresCompra: number[] | null
   /** quando parcelado: total de parcelas da compra e número da primeira lançada (3 = começa em 3/10) */
   parcelado: { total: number; primeira: number; valorTotal: number } | null
@@ -81,6 +87,7 @@ export async function criarCompra(c: NovaCompra): Promise<string> {
       categoria_id: c.categoria_id,
       observacao: c.observacao,
       etiquetas: c.etiquetas,
+      nos_de_quem: c.nos_de_quem,
       parcelamento_id,
       parcela_num: c.parcelado ? c.parcelado.primeira + i : null,
     })),
@@ -128,7 +135,7 @@ export async function faturaPara(c: Cartao, data: string) {
 /** Edita uma compra. Em compra parcelada, descrição, categoria, observação, etiquetas e data (se conhecida) valem para todas as parcelas. */
 export async function editarCompra(
   l: Lancamento,
-  m: Pick<Lancamento, 'tipo' | 'descricao' | 'categoria_id' | 'observacao' | 'etiquetas' | 'valor' | 'valor_compra'> & { data_compra: string; fatura: string },
+  m: Pick<Lancamento, 'tipo' | 'descricao' | 'categoria_id' | 'observacao' | 'etiquetas' | 'valor' | 'valor_compra' | 'nos_de_quem'> & { data_compra: string; fatura: string },
   semData: boolean,
 ) {
   // mudou o valor: precisa conferir de novo
@@ -138,22 +145,27 @@ export async function editarCompra(
     const { descricao, categoria_id, observacao, etiquetas } = m
     ok(await supabase.from('fin_lancamentos').update({ descricao, categoria_id, observacao, etiquetas, ...(semData ? {} : { data_compra: m.data_compra }) }).eq('parcelamento_id', l.parcelamento_id))
     ok(await supabase.from('fin_parcelamentos').update({ descricao, categoria_id, ...(semData ? {} : { data_primeira: m.data_compra }) }).eq('id', l.parcelamento_id))
-    if ((m.valor_compra != null) !== (l.valor_compra != null)) await dividirParcelas(l.parcelamento_id, m.valor_compra != null)
+    const antes = l.nos_de_quem ?? (l.valor_compra != null ? 'metade' : 'eu')
+    const deQuem = m.nos_de_quem ?? (m.valor_compra != null ? 'metade' : 'eu')
+    if (deQuem !== antes || m.nos_de_quem !== l.nos_de_quem) await repartirParcelas(l.parcelamento_id, deQuem, m.nos_de_quem)
   }
 }
 
-/** Passa todas as parcelas de uma compra de "só minha" para "dividida", ou o contrário. */
-async function dividirParcelas(parcelamentoId: string, dividida: boolean) {
+/** Muda de quem é a compra em todas as parcelas dela. */
+async function repartirParcelas(parcelamentoId: string, deQuem: DeQuem, nos: DeQuem | null) {
   const parcelas = ok(
     await supabase.from('fin_lancamentos').select('id, valor, valor_compra').eq('parcelamento_id', parcelamentoId),
   ) as Pick<Lancamento, 'id' | 'valor' | 'valor_compra'>[]
+  let total = 0
   for (const p of parcelas) {
-    if ((p.valor_compra != null) === dividida) continue
     const cheio = Number(p.valor_compra ?? p.valor)
-    ok(await supabase.from('fin_lancamentos').update({ valor: dividida ? metade(cheio) : cheio, valor_compra: dividida ? cheio : null }).eq('id', p.id))
+    const parte = repartir(cheio, deQuem)
+    total += parte.valor || cheio
+    ok(await supabase.from('fin_lancamentos').update({ ...parte, nos_de_quem: nos }).eq('id', p.id))
   }
-  const { valor_total } = ok(await supabase.from('fin_parcelamentos').select('valor_total').eq('id', parcelamentoId).single()) as { valor_total: number }
-  ok(await supabase.from('fin_parcelamentos').update({ valor_total: dividida ? metade(Number(valor_total)) : Number(valor_total) * 2 }).eq('id', parcelamentoId))
+  // compra já em andamento só tem as parcelas que faltam; o total é o da compra inteira
+  const { num_parcelas } = ok(await supabase.from('fin_parcelamentos').select('num_parcelas').eq('id', parcelamentoId).single()) as { num_parcelas: number }
+  ok(await supabase.from('fin_parcelamentos').update({ valor_total: Math.round((total / parcelas.length) * num_parcelas * 100) / 100 }).eq('id', parcelamentoId))
 }
 
 /** Marca ou desmarca a compra como conferida com a fatura do banco. */
@@ -175,7 +187,7 @@ export async function criarAssinatura(a: Omit<Assinatura, 'id' | 'dia'>): Promis
 }
 
 /** Muda a compra recorrente e as cobranças a partir da data; as anteriores ficam como estão. */
-export async function mudarAssinatura(id: string, desde: string, a: Pick<Assinatura, 'descricao' | 'valor' | 'dividida' | 'categoria_id' | 'observacao' | 'dia' | 'etiquetas'>) {
+export async function mudarAssinatura(id: string, desde: string, a: Pick<Assinatura, 'descricao' | 'valor' | 'dividida' | 'categoria_id' | 'observacao' | 'dia' | 'etiquetas' | 'nos_de_quem'>) {
   ok(
     await supabase.rpc('fin_mudar_assinatura', {
       p_id: id,
@@ -188,8 +200,8 @@ export async function mudarAssinatura(id: string, desde: string, a: Pick<Assinat
       p_dia: a.dia,
     }),
   )
-  ok(await supabase.from('fin_assinaturas').update({ etiquetas: a.etiquetas }).eq('id', id))
-  ok(await supabase.from('fin_lancamentos').update({ etiquetas: a.etiquetas }).eq('assinatura_id', id).gte('data_compra', desde))
+  ok(await supabase.from('fin_assinaturas').update({ etiquetas: a.etiquetas, nos_de_quem: a.nos_de_quem }).eq('id', id))
+  ok(await supabase.from('fin_lancamentos').update({ etiquetas: a.etiquetas, nos_de_quem: a.nos_de_quem }).eq('assinatura_id', id).gte('data_compra', desde))
 }
 
 /** Apaga as cobranças a partir da data e para de lançar. */
