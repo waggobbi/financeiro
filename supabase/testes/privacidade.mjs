@@ -62,10 +62,15 @@ ok(await ana.c.storage.from('comprovantes').upload(caminho, png), 'arquivo')
 da.linhas.fin_comprovantes = ok(await ana.c.from('fin_comprovantes').insert({ lancamento_id: da.lanc.id, nome: 'nota.png', caminho }).select().single(), 'fin_comprovantes')
 // linhas que só o banco grava
 da.linhas.fin_email_envios = ok(await chefe.from('fin_email_envios').insert({ user_id: ana.id, tipo: 'teste', dia: '2026-01-10', assunto: 'segredo' }).select().single(), 'fin_email_envios')
+const chaveAna = ok(await ana.c.rpc('fin_atalho_criar', { p_nome: 'iPhone' }), 'chave do atalho')
+da.linhas.fin_atalhos = ok(await ana.c.from('fin_atalhos').select().single(), 'fin_atalhos')
+const recebido = (quem, resto) => chefe.from('fin_recebidos').insert({ user_id: quem.id, origem: 'apple_pay', descricao: 'Presente', valor: 10, data: '2026-01-10', ...resto }).select().single()
+da.linhas.fin_recebidos = ok(await recebido(ana, { cartao: 'Cartão da Ana', conta_id: da.conta.id }), 'fin_recebidos')
+da.linhas.fin_cartoes_vistos = ok(await chefe.from('fin_cartoes_vistos').insert({ user_id: ana.id, nome: 'cartão', conta_id: da.conta.id }).select().single(), 'fin_cartoes_vistos')
 
 // 1. toda tabela e view publicada pela API: a Bia só vê o que é dela, e quem não entrou não vê nada
 const api = await (await fetch(`${URL_API}/rest/v1/`, { headers: { apikey: env.SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SERVICE_ROLE_KEY}` } })).json()
-const DO_HUB = ['hub_admins', 'hub_email_remetente', 'hub_grupos', 'hub_membros', 'hub_convites', 'nos_gastos', 'nos_contas_casa', 'nos_acertos', 'nos_cartoes'] // testadas à parte, nos itens 5 a 9
+const DO_HUB = ['hub_admins', 'hub_email_remetente', 'hub_grupos', 'hub_membros', 'hub_convites', 'hub_ia', 'hub_ia_leituras', 'nos_gastos', 'nos_contas_casa', 'nos_acertos', 'nos_cartoes'] // testadas à parte, nos itens 5 a 9
 const tabelas = Object.keys(api.definitions)
 conferir(tabelas.length > 10, 'a lista de tabelas da API veio vazia')
 const visitante = createClient(URL_API, env.PUBLISHABLE_KEY ?? env.ANON_KEY, semSessao)
@@ -127,6 +132,20 @@ conferir(ok(await chefe.from('fin_faturas').select('*').eq('conta_id', da.cartao
 conferir(ok(await chefe.from('fin_assinaturas').select('cancelada_em').eq('id', da.linhas.fin_assinaturas.id).single(), 'assinatura').cancelada_em === null, 'a Bia cancelou a compra recorrente da Ana')
 for (const [f, args] of [['fin_email_dados', { p_user: ana.id }], ['fin_email_mes', { p_user: ana.id, p_mes: '2026-01-01' }], ['fin_email_linhas', { p_user: ana.id, p_de: '2026-01-01', p_ate: '2026-12-31' }], ['hub_email_chave', {}], ['fin_email_cron_ok', { p_segredo: 'x' }], ['fin_email_disparar', {}]])
   await nega(`função ${f} liberada`, bia.c.rpc(f, args))
+// gastos para conferir e chaves dos atalhos
+conferir(!JSON.stringify(da.linhas.fin_atalhos).includes(chaveAna), 'o banco guardou a chave do atalho aberta')
+conferir(ok(await chefe.rpc('fin_atalho_dono', { p_chave: chaveAna }), 'dono') === ana.id, 'a chave da Ana não leva à Ana')
+conferir(ok(await chefe.rpc('fin_atalho_dono', { p_chave: 'wmos_errada' }), 'dono') === null, 'chave inventada foi aceita')
+await nega('a Bia lançou o gasto da Ana', bia.c.rpc('fin_recebido_lancado', { p_id: da.linhas.fin_recebidos.id, p_lancamento: null, p_conta: null }))
+const daBia = ok(await recebido(bia, { cartao: 'Cartão da Ana' }), 'gasto da Bia')
+await nega('gasto da Bia na conta da Ana', recebido(bia, { conta_id: da.conta.id }))
+await nega('a Bia juntou o gasto da Ana ao dela', bia.c.rpc('fin_recebido_juntar', { p_fica: daBia.id, p_sai: da.linhas.fin_recebidos.id }))
+await nega('a Bia juntou o dela ao da Ana', bia.c.rpc('fin_recebido_juntar', { p_fica: da.linhas.fin_recebidos.id, p_sai: daBia.id }))
+await nega('a Bia levou o gasto para um lançamento da Ana', bia.c.rpc('fin_recebido_lancado', { p_id: daBia.id, p_lancamento: da.lanc.id, p_conta: null }))
+ok(await bia.c.rpc('fin_recebido_lancado', { p_id: daBia.id, p_lancamento: db.lanc.id, p_conta: da.conta.id }), 'lançar o da Bia')
+conferir(ok(await bia.c.from('fin_cartoes_vistos').select('*'), 'vistos').length === 0, 'a Bia ligou um cartão à conta da Ana')
+for (const [f, args] of [['fin_atalho_dono', { p_chave: chaveAna }], ['hub_ia_chave', {}], ['hub_ia_reservar', { p_user: bia.id }]])
+  await nega(`função ${f} liberada`, bia.c.rpc(f, args))
 // arquivos
 const pasta = bia.c.storage.from('comprovantes')
 await nega('baixar o comprovante da Ana', pasta.download(caminho))
@@ -141,7 +160,11 @@ conferir(ok(await bia.c.rpc('hub_sou_admin'), 'admin') === false, 'usuário novo
 await nega('a Bia virou administradora', bia.c.from('hub_admins').insert({ user_id: bia.id }))
 await nega('a Bia trocou a chave do Resend', bia.c.rpc('fin_email_salvar_chave', { p_chave: 're_1234567890abc' }))
 await nega('a Bia gravou o remetente', bia.c.from('hub_email_remetente').insert({ dominio: 'exemplo.test' }))
-for (const t of ['hub_admins', 'hub_email_remetente']) conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: visível para quem não administra`)
+await nega('hub_ia_leituras: visível', bia.c.from('hub_ia_leituras').select('*'))
+await nega('a Bia trocou a chave da IA', bia.c.rpc('hub_ia_salvar_chave', { p_chave: 'sk-ant-api03-123456789012345678901234' }))
+await bia.c.from('hub_ia').update({ limite_mes: 5000 }).eq('unico', true)
+conferir(ok(await chefe.from('hub_ia').select('limite_mes').single(), 'hub_ia').limite_mes !== 5000, 'a Bia mudou o limite de leituras')
+for (const t of ['hub_admins', 'hub_email_remetente', 'hub_ia']) conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: visível para quem não administra`)
 
 // 6. grupo: a Ana e o Caio ligam as contas; a Bia fica de fora
 const caio = await pessoa('caio')
