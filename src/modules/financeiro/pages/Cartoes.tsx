@@ -368,8 +368,8 @@ function Fatura({
               <dt>Vence em</dt><dd className="text-right font-bold tabular-nums">{dataBR(vencimentoDa(cartao, mes))}</dd>
               <dt>À vista</dt><dd className="text-right font-bold tabular-nums">{moeda(total - parcelado - recorrente)}</dd>
               <dt>Parcelado</dt><dd className="text-right font-bold tabular-nums">{moeda(parcelado)}</dd>
-              {nos && minhaParte !== total && <><dt>Sua parte</dt><dd className="text-right font-bold tabular-nums">{moeda(minhaParte)}</dd></>}
               {recorrente > 0 && <><dt>Todo mês</dt><dd className="text-right font-bold tabular-nums">{moeda(recorrente)}</dd></>}
+              {nos && minhaParte !== total && <><dt>Sua parte</dt><dd className="text-right font-bold tabular-nums">{moeda(minhaParte)}</dd></>}
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
               {emAberto.length > 0 && <button className="btn-escuro" onClick={() => setTela('pagar')}>Pagar fatura</button>}
@@ -447,7 +447,7 @@ function Fatura({
                           <Marcas l={l} />
                           {!conferindo && l.conferido && <span className="flex items-center gap-0.5"><Icone nome="check" tamanho={14} />Conferida</span>}
                           {!l.data_pagamento && l.valor_pago > 0 && <span className="font-semibold text-cobalto">Faltam {moeda(l.valor - l.valor_pago)}</span>}
-                          {l.data_pagamento && status !== 'paga' && <span className="font-semibold text-cobalto">Pago</span>}
+                          {l.data_pagamento && status !== 'paga' && <span className="font-semibold text-cobalto">{doOutro ? 'Fatura paga' : 'Pago'}</span>}
                         </span>
                       </span>
                       <span className={`whitespace-nowrap text-[17px] font-bold tabular-nums ${l.tipo === 'entrada' ? 'text-cobalto' : ''}`}>{l.tipo === 'entrada' && '− '}{moeda(conferindo || !terceiro || l.valor === 0 ? valorCheio(l) : l.valor)}</span>

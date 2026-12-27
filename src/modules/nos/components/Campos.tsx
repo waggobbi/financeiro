@@ -29,7 +29,7 @@ export function CampoDeQuem({ grupo, valor, onMudar, total, euPago = true, noCar
   const devido = noCartao ? (valor === 'metade' ? metade(total) : valor === ladoDevedor ? total : 0) : total > 0 ? parte({ valor: total, pago_por: quemPaga.id, responsavel: valor === 'metade' ? null : valor === 'eu' ? eu.id : outro.id }, quemDeve.id) : 0
   return (
     <div>
-      <Opcoes rotulo={noCartao ? 'De quem é a compra' : 'De quem é o gasto'} opcoes={[['metade', 'Meio a meio'], ['eu', 'Só meu'], ['outro', `Só de ${outro.nome}`]]} valor={valor} onMudar={onMudar} />
+      <Opcoes rotulo={noCartao ? 'De quem é a compra' : 'De quem é o gasto'} opcoes={[['metade', noCartao ? 'Metade' : 'Meio a meio'], ['eu', noCartao ? 'Só minha' : 'Só meu'], ['outro', `Só de ${outro.nome}`]]} valor={valor} onMudar={onMudar} />
       {total > 0 && (
         <p className="mt-2 text-sm">
           {devido === 0
