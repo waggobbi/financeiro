@@ -1,4 +1,4 @@
-import { deslocaMes, hoje, metade } from '../../lib/format'
+import { deslocaMes, hoje, metade, somaMeses } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
 import { gerarRecorrentes } from './api'
 import { faturaAberta, faturaDaCompra, type Cartao } from './faturas'
@@ -33,6 +33,8 @@ export type NovaCompra = {
   categoria_id: string | null
   observacao: string | null
   data_compra: string
+  /** quando a data da compra não é conhecida: o vencimento de cada parcela (ver semDataDeCompra) */
+  vencimentos?: string[]
   /** mês da fatura em que entra a primeira parcela lançada */
   fatura: string
   /** valor de cada parcela lançada; uma só = à vista */
@@ -55,7 +57,7 @@ export async function criarCompra(c: NovaCompra) {
           tipo: c.tipo,
           valor_total: c.parcelado.valorTotal,
           num_parcelas: c.parcelado.total,
-          data_primeira: c.data_compra,
+          data_primeira: c.vencimentos ? somaMeses(c.vencimentos[0], 1 - c.parcelado.primeira) : c.data_compra,
           conta_id: c.conta_id,
           categoria_id: c.categoria_id,
         })
@@ -70,7 +72,7 @@ export async function criarCompra(c: NovaCompra) {
       descricao: c.descricao,
       valor,
       valor_compra: c.valoresCompra?.[i] ?? null,
-      data_compra: c.data_compra,
+      data_compra: c.vencimentos?.[i] ?? c.data_compra,
       data_vencimento: c.data_compra, // o banco troca pelo vencimento da fatura
       fatura: `${deslocaMes(c.fatura, i)}-01`,
       conta_id: c.conta_id,
@@ -119,18 +121,19 @@ export async function faturaPara(c: Cartao, data: string) {
   return data === hoje() ? faturaAberta(c, data, alterados) : faturaDaCompra(c, data, alterados)
 }
 
-/** Edita uma compra. Em compra parcelada, descrição, categoria e observação valem para todas as parcelas. */
+/** Edita uma compra. Em compra parcelada, descrição, categoria, observação e data (se conhecida) valem para todas as parcelas. */
 export async function editarCompra(
   l: Lancamento,
   m: Pick<Lancamento, 'tipo' | 'descricao' | 'categoria_id' | 'observacao' | 'valor' | 'valor_compra'> & { data_compra: string; fatura: string },
+  semData: boolean,
 ) {
   // mudou o valor: precisa conferir de novo
   const conferido = l.conferido && (m.valor_compra ?? m.valor) === (l.valor_compra ?? l.valor)
   ok(await supabase.from('fin_lancamentos').update({ ...m, conferido, fatura: `${m.fatura}-01` }).eq('id', l.id))
   if (l.parcelamento_id) {
-    const { descricao, categoria_id, observacao, data_compra } = m
-    ok(await supabase.from('fin_lancamentos').update({ descricao, categoria_id, observacao, data_compra }).eq('parcelamento_id', l.parcelamento_id))
-    ok(await supabase.from('fin_parcelamentos').update({ descricao, categoria_id, data_primeira: data_compra }).eq('id', l.parcelamento_id))
+    const { descricao, categoria_id, observacao } = m
+    ok(await supabase.from('fin_lancamentos').update({ descricao, categoria_id, observacao, ...(semData ? {} : { data_compra: m.data_compra }) }).eq('parcelamento_id', l.parcelamento_id))
+    ok(await supabase.from('fin_parcelamentos').update({ descricao, categoria_id, ...(semData ? {} : { data_primeira: m.data_compra }) }).eq('id', l.parcelamento_id))
     if ((m.valor_compra != null) !== (l.valor_compra != null)) await dividirParcelas(l.parcelamento_id, m.valor_compra != null)
   }
 }

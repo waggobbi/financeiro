@@ -13,7 +13,7 @@ import { CompraForm } from '../components/CompraForm'
 import { ComprasRecorrentes } from '../components/ComprasRecorrentes'
 import { DividaCartao } from '../components/DividaCartao'
 import { FechamentoForm, PagarForm } from '../components/FaturaModais'
-import { aCobrar, cartaoConfigurado, dividaCom, ehCartao, faturaAberta, fechamentoDa, fechamentoNormal, somaFatura, somaFalta, statusFatura, vencimentoDa, type Cartao, type StatusFatura } from '../faturas'
+import { aCobrar, cartaoConfigurado, dividaCom, ehCartao, faturaAberta, fechamentoDa, fechamentoNormal, semDataDeCompra, somaFatura, somaFalta, statusFatura, vencimentoDa, type Cartao, type StatusFatura } from '../faturas'
 import type { Assinatura, Categoria, Conta, FechamentoAlterado, Lancamento, PagamentoCartao } from '../types'
 
 const CARTAO_NOVO: Partial<Conta> = { tipo: 'cartao_credito', cor: '#7c3aed', ativo: true }
@@ -387,7 +387,7 @@ function Fatura({
                       </button>
                     )}
                     <button className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 text-left" onClick={() => (setEditando(l), setProximasTambem(false))}>
-                      <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{diaMes(l.data_compra!)}</span>
+                      <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{!semDataDeCompra(l, cartao, alterados) && diaMes(l.data_compra!)}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[17px] font-semibold">{l.descricao}</span>
                         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-suave">
