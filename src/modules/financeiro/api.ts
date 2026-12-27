@@ -70,7 +70,7 @@ export async function listarLancamentos(f: FiltroLanc = {}): Promise<Lancamento[
   if (f.tipo) q = q.eq('tipo', f.tipo)
   if (f.parcelamentoId) q = q.eq('parcelamento_id', f.parcelamentoId)
   const d = ok(await q.order('data_vencimento').order('created_at'))
-  return d.map((l: Lancamento) => num(l, ['valor']))
+  return d.map((l: Lancamento) => num(l, ['valor', 'valor_compra', 'valor_pago']))
 }
 
 export async function salvarLancamento(l: Partial<Lancamento>) {
@@ -85,8 +85,8 @@ export async function marcarPago(id: string, data: string | null) {
 }
 
 /** Cria um parcelamento (valor dividido) ou recorrência (valor repetido) e gera os lançamentos. */
-export async function criarParcelamento(p: Omit<Parcelamento, 'id'> & { valor_parcela?: number; observacao?: string | null }) {
-  const { valor_parcela, observacao, ...cab } = p
+export async function criarParcelamento(p: Omit<Parcelamento, 'id'> & { valor_parcela?: number; valor_compra?: number | null; observacao?: string | null }) {
+  const { valor_parcela, valor_compra, observacao, ...cab } = p
   const valores =
     p.modo === 'parcelado'
       ? divideParcelas(p.valor_total, p.num_parcelas)
@@ -97,6 +97,7 @@ export async function criarParcelamento(p: Omit<Parcelamento, 'id'> & { valor_pa
     tipo: p.tipo,
     descricao: p.descricao,
     valor,
+    valor_compra: valor_compra ?? null,
     data_vencimento: somaMeses(p.data_primeira, i),
     conta_id: p.conta_id,
     categoria_id: p.categoria_id,
@@ -161,5 +162,5 @@ export function useCadastros() {
 
 export async function listarTodasParcelas(): Promise<Lancamento[]> {
   const d = ok(await supabase.from('fin_lancamentos').select('*').not('parcelamento_id', 'is', null).order('data_vencimento'))
-  return d.map((l: Lancamento) => num(l, ['valor']))
+  return d.map((l: Lancamento) => num(l, ['valor', 'valor_compra', 'valor_pago']))
 }

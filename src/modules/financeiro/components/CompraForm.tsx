@@ -1,10 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
-import { deslocaMes, divideParcelas, hoje, moeda, nomeMes, parseValor } from '../../../lib/format'
+import { deslocaMes, divideParcelas, hoje, metade, moeda, nomeMes, parseValor } from '../../../lib/format'
 import { excluirLancamento } from '../api'
 import { criarCompra, editarCompra } from '../cartoes'
 import { faturaAberta, faturaDaCompra, fechamentoDa, type Cartao } from '../faturas'
 import type { Categoria, FechamentoAlterado, Lancamento } from '../types'
+import { Divisao } from './Divisao'
 
 const inteiro = (s: string, min: number, max: number) => {
   const n = Number(s)
@@ -35,7 +36,7 @@ export function CompraForm({
   // ao abrir uma fatura futura e lançar nela, a escolha é ela, não a de hoje
   const padrao = mes > aberta ? mes : null
   const [descricao, setDescricao] = useState(inicial?.descricao ?? '')
-  const [valor, setValor] = useState(inicial ? inicial.valor.toFixed(2).replace('.', ',') : '')
+  const [valor, setValor] = useState(inicial ? (inicial.valor_compra ?? inicial.valor).toFixed(2).replace('.', ',') : '')
   const dataPadrao = fecha < h ? fecha : h
   const [data, setData] = useState(inicial?.data_compra ?? dataPadrao)
   const [parcelado, setParcelado] = useState(inicial?.parcelamento_id != null)
@@ -43,6 +44,7 @@ export function CompraForm({
   const [n, setN] = useState('2')
   const [k, setK] = useState('1')
   const [catId, setCatId] = useState(inicial?.categoria_id ?? '')
+  const [dividida, setDividida] = useState(inicial?.valor_compra != null)
   const [estorno, setEstorno] = useState(inicial?.tipo === 'entrada')
   const [obs, setObs] = useState(inicial?.observacao ?? '')
   // null = segue a data da compra
@@ -59,7 +61,10 @@ export function CompraForm({
   const primeira = total ? inteiro(k, 1, total) : null
   const calculada = data ? deslocaMes(data === h ? aberta : faturaDaCompra(cartao, data, alterados), novoParcelado && primeira ? primeira - 1 : 0) : mes
   const fatura = faturaManual ?? calculada
-  const todas = v > 0 && total ? (valorEh === 'total' ? divideParcelas(v, total) : Array.from({ length: total }, () => v)) : null
+  const parcelar = (x: number) => (v > 0 && total ? (valorEh === 'total' ? divideParcelas(x, total) : Array.from({ length: total }, () => x)) : null)
+  const minha = dividida ? metade(v) : v
+  const todas = parcelar(minha)
+  const cheias = dividida ? parcelar(v) : null
   const lancar = todas && primeira ? todas.slice(primeira - 1) : null
   const opcoes = new Set([fatura, calculada, mes, ...Array.from({ length: 5 }, (_, i) => deslocaMes(calculada, i - 2))])
 
@@ -83,12 +88,13 @@ export function CompraForm({
         fatura,
       }
       if (inicial && !novoParcelado) {
-        await editarCompra(inicial, { ...comum, valor: v })
+        await editarCompra(inicial, { ...comum, valor: minha, valor_compra: dividida ? v : null })
       } else {
         await criarCompra({
           ...comum,
           conta_id: cartao.id,
-          valores: novoParcelado ? lancar! : [v],
+          valores: novoParcelado ? lancar! : [minha],
+          valoresCompra: dividida ? (novoParcelado ? cheias!.slice(primeira! - 1) : [v]) : null,
           parcelado: novoParcelado ? { total: total!, primeira: primeira!, valorTotal: Math.round(todas!.reduce((a, b) => a + b, 0) * 100) / 100 } : null,
         })
         if (inicial) await excluirLancamento(inicial.id) // à vista que virou parcelada
@@ -104,6 +110,7 @@ export function CompraForm({
       setN('2')
       setK('1')
       setCatId('')
+      setDividida(false)
       setEstorno(false)
       setObs('')
       setFaturaManual(padrao)
@@ -151,6 +158,8 @@ export function CompraForm({
         </label>
       </div>
 
+      {cartao.de_terceiro && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
+
       {novoParcelado && (
         <div className="space-y-3 rounded bg-nevoa p-3">
           <div className="grid grid-cols-2 gap-3">
@@ -169,7 +178,7 @@ export function CompraForm({
           </label>
           {lancar && (
             <p className="text-sm">
-              {total}x de {moeda(todas![total! - 1])}, total {moeda(todas!.reduce((a, b) => a + b, 0))}.{' '}
+              {dividida && 'Sua parte: '}{total}x de {moeda(todas![total! - 1])}, total {moeda(todas!.reduce((a, b) => a + b, 0))}.{' '}
               {lancar.length === 1
                 ? `Só a última parcela entra, em ${nomeMes(fatura).toLowerCase()}.`
                 : `Parcelas ${primeira} a ${total} entram de ${nomeMes(fatura).toLowerCase()} a ${nomeMes(deslocaMes(fatura, lancar.length - 1)).toLowerCase()}.`}
@@ -207,7 +216,7 @@ export function CompraForm({
         É um estorno (diminui a fatura)
       </label>
       {editandoParcela && (
-        <p className="text-sm text-suave">Parcela {inicial!.parcela_num}. Valor e fatura mudam só nesta parcela; descrição, data, categoria e observação mudam em todas.</p>
+        <p className="text-sm text-suave">Parcela {inicial!.parcela_num}. Valor e fatura mudam só nesta parcela; descrição, data, categoria{cartao.de_terceiro && ', divisão'} e observação mudam em todas.</p>
       )}
       <div className="flex flex-wrap justify-end gap-2 pt-2">
         {!inicial && <button className="btn-ghost" value="outra" disabled={salvando}>Salvar e lançar outra</button>}

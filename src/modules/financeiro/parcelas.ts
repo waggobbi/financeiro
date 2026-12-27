@@ -21,7 +21,7 @@ export function resumirParcelamentos(ps: Parcelamento[], todas: Lancamento[]): R
       parcelas,
       pagas: anteriores + parcelas.length - restantes.length,
       total: anteriores + parcelas.length,
-      falta: restantes.reduce((a, l) => a + l.valor, 0),
+      falta: restantes.reduce((a, l) => a + l.valor - l.valor_pago, 0),
       proxima: restantes[0],
     }
   })

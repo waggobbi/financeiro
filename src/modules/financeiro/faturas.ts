@@ -1,5 +1,5 @@
 import { deslocaMes, iso } from '../../lib/format'
-import type { Conta, FechamentoAlterado, Lancamento } from './types'
+import type { Conta, FechamentoAlterado, Lancamento, PagamentoCartao } from './types'
 
 /*
  * Regras de fatura. As mesmas contas existem no banco (0002_cartoes.sql), que é quem grava;
@@ -36,31 +36,53 @@ export function faturaDaCompra(c: Cartao, data: string, alterados: FechamentoAlt
 export const comSinal = (l: Lancamento) => (l.tipo === 'saida' ? l.valor : -l.valor)
 export const somaFatura = (ls: Lancamento[]) => Math.round(ls.reduce((a, l) => a + comSinal(l), 0) * 100) / 100
 
+/** O que ainda falta pagar, já descontados os pagamentos parciais a donos de outros cartões. */
+export const somaFalta = (ls: Lancamento[]) =>
+  Math.round(ls.filter((l) => !l.data_pagamento).reduce((a, l) => a + comSinal(l) - l.valor_pago, 0) * 100) / 100
+
+/** Quanto se deve ao dono do cartão: até a fatura aberta e nas parcelas seguintes. Negativo = pagou a mais. */
+export function dividaCom(c: Conta, aberta: string, compras: Lancamento[], pagamentos: PagamentoCartao[]) {
+  const minhas = compras.filter((l) => l.conta_id === c.id)
+  const pago = pagamentos.filter((p) => p.conta_id === c.id).reduce((a, p) => a + p.valor, 0)
+  const depois = somaFalta(minhas.filter((l) => l.fatura!.slice(0, 7) > aberta))
+  const total = Math.round((somaFatura(minhas) - c.saldo_inicial - pago) * 100) / 100
+  return { agora: Math.round((total - depois) * 100) / 100, depois }
+}
+
 /** Fatura que está recebendo compras hoje. Se o fechamento foi antecipado para hoje, já é a seguinte. */
 export function faturaAberta(c: Cartao, hoje: string, alterados: FechamentoAlterado[]): string {
   const mes = faturaDaCompra(c, hoje, alterados)
   return fechamentoDa(c, mes, alterados) === hoje && fechamentoNormal(c, mes) !== hoje ? deslocaMes(mes, 1) : mes
 }
 
-/** Troca as compras de cartão por uma linha por fatura, para telas que mostram o que há a pagar. */
-export function agruparFaturas(itens: Lancamento[], contas: Conta[]): Lancamento[] {
+/**
+ * Troca as compras de cartão por uma linha por fatura, para telas que mostram o que há a pagar.
+ * Com soFalta, o valor da linha é o que resta pagar. Cartão de outra pessoa tem sempre uma linha só
+ * por fatura: os pagamentos parciais aparecem em valor_pago.
+ */
+export function agruparFaturas(itens: Lancamento[], contas: Conta[], soFalta = false): Lancamento[] {
+  const terceiros = new Set(contas.filter((c) => c.de_terceiro).map((c) => c.id))
   const grupos = new Map<string, Lancamento[]>()
   const saida: Lancamento[] = []
   for (const l of itens) {
     if (!l.fatura) saida.push(l)
     else {
-      const k = `fatura:${l.conta_id}:${l.fatura}:${l.data_pagamento ? 'paga' : 'aberta'}`
+      const k = `fatura:${l.conta_id}:${l.fatura}:${l.data_pagamento && !terceiros.has(l.conta_id!) ? 'paga' : 'aberta'}`
       grupos.set(k, [...(grupos.get(k) ?? []), l])
     }
   }
   for (const [id, ls] of grupos) {
-    const total = somaFatura(ls)
+    const total = soFalta ? somaFalta(ls) : somaFatura(ls)
+    const quitada = ls.every((l) => l.data_pagamento)
     if (total === 0) continue
     saida.push({
       ...ls[0],
       id,
       tipo: total > 0 ? 'saida' : 'entrada',
       valor: Math.abs(total),
+      valor_compra: null,
+      valor_pago: !soFalta && terceiros.has(ls[0].conta_id!) ? Math.round((somaFatura(ls) - somaFalta(ls)) * 100) / 100 : 0,
+      data_pagamento: quitada ? ls.map((l) => l.data_pagamento!).sort().at(-1)! : null,
       descricao: `Fatura ${contas.find((c) => c.id === ls[0].conta_id)?.nome ?? 'do cartão'}`,
       categoria_id: null,
       parcelamento_id: null,

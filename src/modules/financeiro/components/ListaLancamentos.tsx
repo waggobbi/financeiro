@@ -115,6 +115,8 @@ function LinhaCartao({ l, atrasado, cat, conta }: { l: Lancamento; atrasado: boo
           {l.parcela_num != null && <span>parcela {l.parcela_num}</span>}
           {cat && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: cat.cor }} />{cat.nome}</span>}
           {conta && l.data_compra && <span>{conta.nome}</span>}
+          {!l.data_pagamento && l.valor_pago > 0 && <span className="font-semibold text-cobalto">já pagou {moeda(l.valor_pago)}</span>}
+          {l.valor_compra != null && <span>metade de {moeda(l.valor_compra)}</span>}
         </span>
       </span>
       <span className={`whitespace-nowrap text-right text-[17px] font-bold tabular-nums ${l.tipo === 'entrada' ? 'text-cobalto' : ''}`}>
