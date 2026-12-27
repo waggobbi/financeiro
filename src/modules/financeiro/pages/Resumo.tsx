@@ -12,6 +12,7 @@ import { LancamentoForm } from '../components/LancamentoForm'
 import { ListaLancamentos } from '../components/ListaLancamentos'
 import { MosaicoCategorias } from '../components/MosaicoCategorias'
 import { PrimeirosPassos } from '../components/PrimeirosPassos'
+import { agruparFaturas, linkFatura } from '../faturas'
 import { resumirParcelamentos } from '../parcelas'
 import { CONTA_NOVA, type Conta, type Lancamento } from '../types'
 
@@ -30,7 +31,7 @@ export function ResumoFinanceiro() {
     const em30 = somaMeses(h, 1)
     const [doMes, pendentes, saldos, ps, parcelas] = await Promise.all([
       listarLancamentos({ de: inicio, ate: fim }),
-      listarLancamentos({ pendentes: true, tipo: 'saida', ate: fim > em30 ? fim : em30 }),
+      listarLancamentos({ pendentes: true, ate: fim > em30 ? fim : em30 }),
       listarSaldos(),
       listarParcelamentos(),
       listarTodasParcelas(),
@@ -45,7 +46,9 @@ export function ResumoFinanceiro() {
   if (!cad.dados || !dados.dados) return <Carregando />
 
   const { contas, categorias } = cad.dados
-  const { mes, doMes, pendentes, saldos, parcelamentos } = dados.dados
+  const { mes, saldos, parcelamentos } = dados.dados
+  const doMes = agruparFaturas(dados.dados.doMes, contas)
+  const pendentes = agruparFaturas(dados.dados.pendentes, contas).filter((l) => l.tipo === 'saida')
   const { fim } = limitesMes(mes)
   const nome = nomeMes(mes).split(' ')[0]
   const entradas = somar(doMes.filter((l) => l.tipo === 'entrada'))
@@ -116,7 +119,9 @@ export function ResumoFinanceiro() {
                       <div>{l.data_vencimento < h ? <strong>venceu {diaMes(l.data_vencimento)}</strong> : l.data_vencimento === h ? 'vence hoje' : `dia ${diaMes(l.data_vencimento)}`}</div>
                     </div>
                     <span className="font-bold tabular-nums">{moeda(l.valor)}</span>
-                    <button className="btn-escuro px-3.5" aria-label={`Marcar ${l.descricao} como pago`} onClick={() => acao(() => marcarPago(l.id, h))}>Pagar</button>
+                    {l.fatura ? (
+                      <Link className="btn-escuro px-3.5" aria-label={`Ver ${l.descricao}`} to={linkFatura(l)}>Ver</Link>
+                    ) : <button className="btn-escuro px-3.5" aria-label={`Marcar ${l.descricao} como pago`} onClick={() => acao(() => marcarPago(l.id, h))}>Pagar</button>}
                   </div>
                 ))}
                 {aPagar.length > 5 && <Link className="mt-3 inline-flex min-h-11 items-center font-bold underline" to="/financeiro/a-pagar">Ver mais {aPagar.length - 5}</Link>}
@@ -150,7 +155,7 @@ export function ResumoFinanceiro() {
             </div>
             <section>
               <h2 className="titulo mb-3">Para onde vai o dinheiro</h2>
-              <MosaicoCategorias itens={doMes} categorias={categorias} />
+              <MosaicoCategorias itens={dados.dados.doMes} categorias={categorias} />
             </section>
             <section>
               <h2 className="titulo mb-3">Parcelamentos</h2>

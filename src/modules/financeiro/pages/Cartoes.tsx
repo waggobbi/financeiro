@@ -1,0 +1,349 @@
+import { useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { Erro } from '../../../components/Erro'
+import { Icone } from '../../../components/Icone'
+import { Modal } from '../../../components/Modal'
+import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
+import { dataBR, deslocaMes, hoje, moeda, nomeMes } from '../../../lib/format'
+import { excluirConta, excluirLancamento, excluirParcelamento, listarParcelamentos, salvarConta, useCadastros, useCarregar } from '../api'
+import { desfazerPagamento, listarComprasCartao, listarFechamentos } from '../cartoes'
+import { CartaoForm } from '../components/CartaoForm'
+import { CompraForm } from '../components/CompraForm'
+import { FechamentoForm, PagarForm } from '../components/FaturaModais'
+import { cartaoConfigurado, ehCartao, faturaAberta, fechamentoDa, fechamentoNormal, somaFatura, statusFatura, vencimentoDa, type Cartao, type StatusFatura } from '../faturas'
+import type { Categoria, Conta, FechamentoAlterado, Lancamento } from '../types'
+
+const CARTAO_NOVO: Partial<Conta> = { tipo: 'cartao_credito', cor: '#7c3aed', ativo: true }
+const diaMes = (data: string) => dataBR(data).slice(0, 5)
+const nomeCurto = (mes: string) => nomeMes(mes).split(' ')[0]
+const daFatura = (ls: Lancamento[], cartaoId: string, mes: string) => ls.filter((l) => l.conta_id === cartaoId && l.fatura!.startsWith(mes))
+
+export function Cartoes() {
+  const [sp, setSp] = useSearchParams()
+  const cad = useCadastros()
+  const dados = useCarregar(async () => {
+    const [compras, alterados, parcelamentos] = await Promise.all([listarComprasCartao(), listarFechamentos(), listarParcelamentos()])
+    return { compras, alterados, totalParcelas: Object.fromEntries(parcelamentos.map((p) => [p.id, p.num_parcelas])) }
+  }, [])
+  const [editando, setEditando] = useState<Partial<Conta> | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+
+  if (cad.erro || dados.erro) return <Corpo><Erro msg={cad.erro ?? dados.erro} /></Corpo>
+  if (!cad.dados || !dados.dados) return <Carregando />
+
+  const { compras, alterados, totalParcelas } = dados.dados
+  const cartoes = cad.dados.contas.filter(ehCartao).sort((a, b) => Number(b.ativo) - Number(a.ativo))
+  const cartao = cartoes.find((c) => c.id === sp.get('cartao')) ?? cartoes[0]
+  const h = hoje()
+  const recarregar = () => (cad.recarregar(), dados.recarregar())
+
+  const prontos = cartoes.filter(cartaoConfigurado)
+  const abertas = prontos.reduce((a, c) => a + somaFatura(daFatura(compras, c.id, faturaAberta(c, h, alterados)).filter((l) => !l.data_pagamento)), 0)
+  const fechadas = prontos.reduce((a, c) => a + somaFatura(aPagar(c, compras, alterados, h)), 0)
+
+  async function excluir(c: Conta) {
+    if (!confirm(`Excluir o cartão ${c.nome}? As compras ficam nos lançamentos, mas sem cartão. Para só parar de usar, desmarque "Em uso".`)) return
+    try {
+      setErro(null)
+      await excluirConta(c.id)
+      setSp({})
+      recarregar()
+    } catch (e) {
+      setErro((e as Error).message)
+    }
+    setEditando(null)
+  }
+
+  return (
+    <>
+      <Topo titulo="Cartões" acoes={<button className="btn-topo" onClick={() => setEditando(CARTAO_NOVO)}>Adicionar cartão</button>}>
+        {prontos.length > 0 && (
+          <>
+            <Numero rotulo="Faturas abertas" valor={moeda(abertas)} />
+            <Numero rotulo="Fechadas, a pagar" valor={moeda(fechadas)} destaque />
+          </>
+        )}
+      </Topo>
+      <Corpo>
+        <Erro msg={erro} />
+        {!cartao ? (
+          <div className="vazio">Nenhum cartão cadastrado. Adicione o primeiro com o dia do fechamento e o do vencimento.</div>
+        ) : (
+          <>
+            <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+              {cartoes.map((c) => (
+                <BlocoCartao key={c.id} c={c} atual={c.id === cartao.id} compras={compras} alterados={alterados} hoje={h} onAbrir={() => setSp({ cartao: c.id })} />
+              ))}
+            </div>
+            {cartaoConfigurado(cartao) ? (
+              <Fatura
+                key={cartao.id}
+                cartao={cartao}
+                mes={sp.get('fatura') ?? faturaAberta(cartao, h, alterados)}
+                onMes={(m) => setSp({ cartao: cartao.id, fatura: m })}
+                compras={compras}
+                alterados={alterados}
+                totalParcelas={totalParcelas}
+                contas={cad.dados.contas}
+                categorias={cad.dados.categorias}
+                onConfigurar={() => setEditando(cartao)}
+                onMudou={recarregar}
+              />
+            ) : (
+              <div className="vazio mt-8">
+                <p className="mb-4">Para lançar a fatura do <strong>{cartao.nome}</strong>, falta informar o dia do fechamento e o do vencimento.</p>
+                <button className="btn-primary" onClick={() => setEditando(cartao)}>Configurar cartão</button>
+              </div>
+            )}
+          </>
+        )}
+      </Corpo>
+      {editando && (
+        <Modal titulo={editando.id ? 'Configurar cartão' : 'Novo cartão'} onClose={() => setEditando(null)}>
+          <CartaoForm
+            inicial={editando}
+            onSalvar={async (c) => {
+              await salvarConta(c)
+              setEditando(null)
+              recarregar()
+            }}
+            onExcluir={editando.id ? () => void excluir(editando as Conta) : undefined}
+          />
+        </Modal>
+      )}
+    </>
+  )
+}
+
+/** Compras não pagas de faturas que já fecharam. */
+function aPagar(c: Cartao, compras: Lancamento[], alterados: FechamentoAlterado[], h: string) {
+  const aberta = faturaAberta(c, h, alterados)
+  return compras.filter((l) => l.conta_id === c.id && !l.data_pagamento && l.fatura!.slice(0, 7) < aberta)
+}
+
+function BlocoCartao({ c, atual, compras, alterados, hoje: h, onAbrir }: { c: Conta; atual: boolean; compras: Lancamento[]; alterados: FechamentoAlterado[]; hoje: string; onAbrir: () => void }) {
+  const usado = somaFatura(compras.filter((l) => l.conta_id === c.id && !l.data_pagamento))
+  const pronto = cartaoConfigurado(c) ? c : null
+  const mes = pronto && faturaAberta(pronto, h, alterados)
+  const fechado = pronto ? aPagar(pronto, compras, alterados, h) : []
+  const vencida = fechado.some((l) => l.data_vencimento < h)
+  return (
+    <button
+      onClick={onAbrir}
+      aria-pressed={atual}
+      className={`flex cursor-pointer flex-col rounded p-5 text-left transition ${atual ? 'bg-tinta text-white' : c.ativo ? 'bg-claro hover:bg-ceu' : 'bg-nevoa text-suave hover:bg-claro'}`}
+    >
+      <span className="flex w-full items-center gap-2 text-[17px] font-bold">
+        <span className={`h-4 w-6 shrink-0 rounded-[3px] ${atual ? 'ring-1 ring-white/50' : ''}`} style={{ background: c.cor }} />
+        <span className="min-w-0 truncate">{c.nome}</span>
+        {!c.ativo && <span className="font-normal">fora de uso</span>}
+      </span>
+      {pronto && mes ? (
+        <>
+          <span className="mt-4 text-[28px] font-extrabold leading-none tracking-tight">{moeda(somaFatura(daFatura(compras, c.id, mes)))}</span>
+          <span className="mt-1.5">Fecha {diaMes(fechamentoDa(pronto, mes, alterados))}, vence {diaMes(vencimentoDa(pronto, mes))}</span>
+          {fechado.length > 0 && (
+            <span className={`mt-3 rounded px-2 py-1 text-sm font-bold text-tinta ${vencida ? 'bg-rosa' : 'bg-manga'}`}>
+              {vencida ? 'Fatura vencida' : 'Fatura fechada'}: {moeda(somaFatura(fechado))}
+            </span>
+          )}
+          {c.limite != null && c.limite > 0 && (
+            <span className="mt-4 block w-full text-sm">
+              <span className={`mb-1.5 block h-2 overflow-hidden rounded-sm ${atual ? 'bg-white/20' : 'bg-white'}`}>
+                <span className={`block h-full ${usado > c.limite ? 'bg-[#e0527f]' : atual ? 'bg-manga' : 'bg-cobalto'}`} style={{ width: `${Math.max(0, Math.min(100, (usado / c.limite) * 100))}%` }} />
+              </span>
+              {usado > c.limite ? `Passou ${moeda(usado - c.limite)} do limite` : `${moeda(c.limite - usado)} livres de ${moeda(c.limite)}`}
+            </span>
+          )}
+        </>
+      ) : (
+        <span className="mt-4">Falta configurar fechamento e vencimento</span>
+      )}
+    </button>
+  )
+}
+
+const STATUS: Record<StatusFatura, [string, string]> = {
+  aberta: ['Aberta', 'bg-claro'],
+  futura: ['Futura', 'bg-nevoa'],
+  fechada: ['Fechada, a pagar', 'bg-manga'],
+  vencida: ['Vencida', 'bg-rosa text-alerta'],
+  paga: ['Paga', 'bg-cobalto text-white'],
+  vazia: ['Sem compras', 'bg-nevoa'],
+}
+
+function Fatura({
+  cartao,
+  mes,
+  onMes,
+  compras,
+  alterados,
+  totalParcelas,
+  contas,
+  categorias,
+  onConfigurar,
+  onMudou,
+}: {
+  cartao: Cartao
+  mes: string
+  onMes: (mes: string) => void
+  compras: Lancamento[]
+  alterados: FechamentoAlterado[]
+  totalParcelas: Record<string, number>
+  contas: Conta[]
+  categorias: Categoria[]
+  onConfigurar: () => void
+  onMudou: () => void
+}) {
+  const [tela, setTela] = useState<'nova' | 'pagar' | 'fechar' | null>(null)
+  const [editando, setEditando] = useState<Lancamento | null>(null)
+  const [excluindo, setExcluindo] = useState<Lancamento | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const h = hoje()
+  const itens = daFatura(compras, cartao.id, mes)
+  const emAberto = itens.filter((l) => !l.data_pagamento)
+  const total = somaFatura(itens)
+  const falta = somaFatura(emAberto)
+  const status = statusFatura(cartao, mes, itens, alterados, h)
+  const fecha = fechamentoDa(cartao, mes, alterados)
+  const mudou = fecha !== fechamentoNormal(cartao, mes)
+  const [rotulo, corStatus] = STATUS[status]
+  const catMap = Object.fromEntries(categorias.map((c) => [c.id, c]))
+  const aVista = somaFatura(itens.filter((l) => !l.parcelamento_id || !l.parcela_num))
+  const proximas = Array.from({ length: 6 }, (_, i) => deslocaMes(mes, i + 1)).map((m) => ({ m, valor: somaFatura(daFatura(compras, cartao.id, m)) }))
+  const maior = Math.max(1, ...proximas.map((p) => p.valor))
+
+  const pronto = () => (setTela(null), setEditando(null), setExcluindo(null), onMudou())
+  async function acao(f: () => Promise<void>) {
+    try {
+      setErro(null)
+      await f()
+      pronto()
+    } catch (e) {
+      setExcluindo(null)
+      setErro((e as Error).message)
+    }
+  }
+
+  return (
+    <div className="mt-9">
+      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex items-center gap-1">
+          <button className="btn-ghost w-11 px-0" aria-label={`Ver fatura de ${nomeMes(deslocaMes(mes, -1))}`} onClick={() => onMes(deslocaMes(mes, -1))}><Icone nome="anterior" /></button>
+          <button className="btn-ghost w-11 px-0" aria-label={`Ver fatura de ${nomeMes(deslocaMes(mes, 1))}`} onClick={() => onMes(deslocaMes(mes, 1))}><Icone nome="proximo" /></button>
+        </div>
+        <h2 className="text-[28px] font-extrabold leading-tight tracking-tight">Fatura de {nomeMes(mes).toLowerCase()}</h2>
+        <span className={`rounded px-2.5 py-1 font-bold ${corStatus}`}>{rotulo}</span>
+        <button className="btn-ghost sm:ml-auto" onClick={onConfigurar}>Configurar {cartao.nome}</button>
+      </div>
+      <Erro msg={erro} />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)]">
+        {/* no celular: total, lançamentos e só depois as próximas faturas */}
+        <div className="contents lg:block lg:space-y-8">
+          <section className={`rounded p-5 ${status === 'vencida' ? 'bg-rosa' : status === 'paga' ? 'bg-claro' : 'bg-manga'}`}>
+            <div className="text-[17px] font-semibold">{status === 'paga' ? 'Total pago' : falta !== total ? 'Falta pagar' : 'Total da fatura'}</div>
+            <div className="text-[44px] font-extrabold leading-tight tracking-[-0.03em]">{moeda(status === 'paga' ? total : falta)}</div>
+            {falta !== total && status !== 'paga' && <div>de {moeda(total)}</div>}
+            <dl className="mt-3 grid grid-cols-[1fr_auto] gap-y-1">
+              <dt>{fecha < h || (fecha === h && mudou) ? 'Fechou em' : 'Fecha em'}{mudou && (fecha < fechamentoNormal(cartao, mes) ? ' (antecipado)' : ' (alterado)')}</dt><dd className="text-right font-bold tabular-nums">{dataBR(fecha)}</dd>
+              <dt>Vence em</dt><dd className="text-right font-bold tabular-nums">{dataBR(vencimentoDa(cartao, mes))}</dd>
+              <dt>À vista</dt><dd className="text-right font-bold tabular-nums">{moeda(aVista)}</dd>
+              <dt>Parcelado</dt><dd className="text-right font-bold tabular-nums">{moeda(total - aVista)}</dd>
+            </dl>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {emAberto.length > 0 && <button className="btn-escuro" onClick={() => setTela('pagar')}>Pagar fatura</button>}
+              {status !== 'paga' && (
+                <button className="btn bg-white/60 hover:bg-white" onClick={() => setTela('fechar')}>{fecha >= h && !mudou ? 'Antecipar fechamento' : 'Mudar fechamento'}</button>
+              )}
+              {status === 'paga' && (
+                <button className="btn bg-white hover:bg-ceu" onClick={() => confirm('Desfazer o pagamento desta fatura?') && acao(() => desfazerPagamento(cartao.id, mes))}>Desfazer pagamento</button>
+              )}
+            </div>
+          </section>
+          {proximas.some((p) => p.valor !== 0) && (
+            <section className="order-last">
+              <h3 className="titulo mb-2">Próximas faturas</h3>
+              {proximas.map((p) => (
+                <button key={p.m} className="grid min-h-11 w-full cursor-pointer grid-cols-[6.5rem_1fr_auto] items-center gap-3 rounded text-left hover:bg-nevoa" onClick={() => onMes(p.m)}>
+                  <span>{nomeCurto(p.m)}</span>
+                  <span className="h-3"><span className="block h-full rounded-sm bg-ceu" style={{ width: `${(Math.max(0, p.valor) / maior) * 100}%` }} /></span>
+                  <span className="font-bold tabular-nums">{moeda(p.valor)}</span>
+                </button>
+              ))}
+            </section>
+          )}
+        </div>
+
+        <section>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="titulo">Lançamentos{itens.length > 0 && ` (${itens.length})`}</h3>
+            <button className="btn-primary" onClick={() => setTela('nova')}>Lançar compra</button>
+          </div>
+          {itens.length === 0 ? (
+            <div className="vazio">Nenhuma compra nesta fatura.</div>
+          ) : (
+            <div className="divide-y divide-claro border-y border-claro">
+              {itens.map((l) => {
+                const cat = l.categoria_id ? catMap[l.categoria_id] : null
+                const parcelada = l.parcelamento_id && l.parcela_num
+                return (
+                  <div key={l.id} className="flex items-center gap-2 py-2 sm:gap-3">
+                    <button className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 text-left" onClick={() => setEditando(l)}>
+                      <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{diaMes(l.data_compra!)}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[17px] font-semibold">{l.descricao}</span>
+                        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-suave">
+                          <span className={`rounded-[3px] px-1.5 font-semibold text-tinta ${parcelada ? 'bg-ceu' : 'bg-nevoa'}`}>
+                            {l.tipo === 'entrada' ? 'Estorno' : parcelada ? `Parcela ${l.parcela_num} de ${totalParcelas[l.parcelamento_id!] ?? '?'}` : 'À vista'}
+                          </span>
+                          {cat && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: cat.cor }} />{cat.nome}</span>}
+                          {l.data_pagamento && status !== 'paga' && <span className="font-semibold text-cobalto">Pago</span>}
+                        </span>
+                      </span>
+                      <span className={`whitespace-nowrap text-[17px] font-bold tabular-nums ${l.tipo === 'entrada' ? 'text-cobalto' : ''}`}>{l.tipo === 'entrada' && '− '}{moeda(l.valor)}</span>
+                    </button>
+                    <button className="btn-danger w-11 shrink-0 px-0" title="Excluir" aria-label={`Excluir ${l.descricao}`} onClick={() => setExcluindo(l)}><Icone nome="lixeira" /></button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {(tela === 'nova' || editando) && (
+        <Modal titulo={editando ? 'Editar compra' : `Lançar no ${cartao.nome}`} onClose={() => (setTela(null), setEditando(null))}>
+          <CompraForm
+            cartao={cartao}
+            mes={mes}
+            inicial={editando ?? undefined}
+            categorias={categorias}
+            alterados={alterados}
+            onMudou={onMudou}
+            onFechar={() => (setTela(null), setEditando(null))}
+          />
+        </Modal>
+      )}
+      {tela === 'pagar' && (
+        <Modal titulo={`Pagar fatura de ${nomeCurto(mes).toLowerCase()}`} onClose={() => setTela(null)}>
+          <PagarForm cartao={cartao} mes={mes} itens={itens} contas={contas} onPronto={pronto} />
+        </Modal>
+      )}
+      {tela === 'fechar' && (
+        <Modal titulo={`Fechamento da fatura de ${nomeCurto(mes).toLowerCase()}`} onClose={() => setTela(null)}>
+          <FechamentoForm cartao={cartao} mes={mes} itens={itens} alterados={alterados} onPronto={pronto} />
+        </Modal>
+      )}
+      {excluindo && (
+        <Modal titulo={`Excluir ${excluindo.descricao}?`} onClose={() => setExcluindo(null)}>
+          {excluindo.parcelamento_id && <p>Esta é a parcela {excluindo.parcela_num}. Excluir a compra inteira apaga todas as parcelas, inclusive as já pagas.</p>}
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <button className="btn-danger" onClick={() => acao(() => excluirLancamento(excluindo.id))}>{excluindo.parcelamento_id ? 'Só esta parcela' : 'Excluir'}</button>
+            {excluindo.parcelamento_id && <button className="btn-danger" onClick={() => acao(() => excluirParcelamento(excluindo.parcelamento_id!))}>A compra inteira</button>}
+            <button className="btn-ghost" onClick={() => setExcluindo(null)}>Cancelar</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}

@@ -3,6 +3,7 @@ const DESENHOS = {
   check: 'M5 12.5 10 17.5 19.5 7',
   anterior: 'M15 5l-7 7 7 7',
   proximo: 'M9 5l7 7-7 7',
+  cartao: 'M3 6h18v12H3zM3 10h18M7 14.5h3',
   fechar: 'M6 6l12 12M18 6 6 18',
 }
 

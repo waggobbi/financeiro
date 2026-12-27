@@ -4,6 +4,7 @@ import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
 import { hoje, moeda, somaMeses } from '../../../lib/format'
 import { listarLancamentos, useCadastros, useCarregar } from '../api'
 import { ListaLancamentos } from '../components/ListaLancamentos'
+import { agruparFaturas } from '../faturas'
 import type { Lancamento, Tipo } from '../types'
 
 export function APagar() {
@@ -11,17 +12,18 @@ export function APagar() {
   const [horizonte, setHorizonte] = useState(3)
   const h = hoje()
   const cad = useCadastros()
-  const lanc = useCarregar(() => listarLancamentos({ pendentes: true, tipo, ate: somaMeses(h, horizonte) }), [tipo, horizonte])
+  const lanc = useCarregar(() => listarLancamentos({ pendentes: true, ate: somaMeses(h, horizonte) }), [horizonte])
 
   const erro = cad.erro ?? lanc.erro
   if (erro) return <Corpo><Erro msg={erro} /></Corpo>
   if (!cad.dados || !lanc.dados) return <Carregando />
   const { contas, categorias } = cad.dados
+  const itens = agruparFaturas(lanc.dados, contas).filter((l) => l.tipo === tipo)
 
   const grupos: [string, Lancamento[], string][] = [
-    ['Atrasados', lanc.dados.filter((l) => l.data_vencimento < h), 'bg-rosa'],
-    ['Próximos 7 dias', lanc.dados.filter((l) => l.data_vencimento >= h && l.data_vencimento <= somaDias(h, 7)), 'bg-manga'],
-    ['Depois', lanc.dados.filter((l) => l.data_vencimento > somaDias(h, 7)), 'bg-claro'],
+    ['Atrasados', itens.filter((l) => l.data_vencimento < h), 'bg-rosa'],
+    ['Próximos 7 dias', itens.filter((l) => l.data_vencimento >= h && l.data_vencimento <= somaDias(h, 7)), 'bg-manga'],
+    ['Depois', itens.filter((l) => l.data_vencimento > somaDias(h, 7)), 'bg-claro'],
   ]
   const total = (ls: Lancamento[]) => ls.reduce((a, l) => a + l.valor, 0)
 
@@ -44,7 +46,7 @@ export function APagar() {
           </>
         }
       >
-        <Numero rotulo="Total pendente no período" valor={moeda(total(lanc.dados))} destaque />
+        <Numero rotulo="Total pendente no período" valor={moeda(total(itens))} destaque />
       </Topo>
       <Corpo>
         <div className="space-y-9">
@@ -60,7 +62,7 @@ export function APagar() {
             ),
           )}
         </div>
-        {lanc.dados.length === 0 && <div className="vazio">{tipo === 'saida' ? 'Nada a pagar neste período.' : 'Nada a receber neste período.'}</div>}
+        {itens.length === 0 && <div className="vazio">{tipo === 'saida' ? 'Nada a pagar neste período.' : 'Nada a receber neste período.'}</div>}
       </Corpo>
     </>
   )

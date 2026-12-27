@@ -7,7 +7,14 @@ export type Conta = {
   saldo_inicial: number
   cor: string
   ativo: boolean
+  /** só para cartão de crédito */
+  limite: number | null
+  dia_fechamento: number | null
+  dia_vencimento: number | null
 }
+
+/** Fatura que fechou em data diferente da normal. */
+export type FechamentoAlterado = { conta_id: string; fatura: string; data_fechamento: string }
 
 export type Categoria = { id: string; nome: string; tipo: Tipo; cor: string }
 
@@ -23,6 +30,10 @@ export type Lancamento = {
   parcelamento_id: string | null
   parcela_num: number | null
   observacao: string | null
+  /** só para compras no cartão: dia da compra, mês da fatura (dia 1º) e conta que pagou */
+  data_compra: string | null
+  fatura: string | null
+  conta_pagamento_id: string | null
 }
 
 export type Parcelamento = {

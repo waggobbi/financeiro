@@ -14,11 +14,13 @@ export function resumirParcelamentos(ps: Parcelamento[], todas: Lancamento[]): R
   return ps.map((p) => {
     const parcelas = todas.filter((l) => l.parcelamento_id === p.id)
     const restantes = parcelas.filter((l) => !l.data_pagamento)
+    // compra lançada já em andamento (ex.: a partir da 3ª parcela): as anteriores contam como pagas
+    const anteriores = p.modo === 'parcelado' ? (parcelas[0]?.parcela_num ?? 1) - 1 : 0
     return {
       p,
       parcelas,
-      pagas: parcelas.length - restantes.length,
-      total: parcelas.length,
+      pagas: anteriores + parcelas.length - restantes.length,
+      total: anteriores + parcelas.length,
       falta: restantes.reduce((a, l) => a + l.valor, 0),
       proxima: restantes[0],
     }

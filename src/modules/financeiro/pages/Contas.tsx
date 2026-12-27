@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { Erro } from '../../../components/Erro'
 import { Modal } from '../../../components/Modal'
 import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
 import { moeda } from '../../../lib/format'
 import { excluirCategoria, excluirConta, listarSaldos, salvarCategoria, salvarConta, useCadastros, useCarregar } from '../api'
 import { ContaForm } from '../components/ContaForm'
+import { ehCartao } from '../faturas'
 import { CONTA_NOVA, TIPOS_CONTA, type Categoria, type Conta, type Tipo } from '../types'
 
 export function Contas() {
@@ -16,7 +18,8 @@ export function Contas() {
 
   if (cad.erro || saldos.erro) return <Corpo><Erro msg={cad.erro ?? saldos.erro} /></Corpo>
   if (!cad.dados || !saldos.dados) return <Carregando />
-  const { contas, categorias } = cad.dados
+  const { categorias } = cad.dados
+  const contas = cad.dados.contas.filter((c) => !ehCartao(c))
   const recarregar = () => (cad.recarregar(), saldos.recarregar())
 
   async function acao(f: () => Promise<void>) {
@@ -30,7 +33,7 @@ export function Contas() {
   }
 
   const saldoDe = (c: Conta) => saldos.dados![c.id] ?? 0
-  const total = contas.filter((c) => c.ativo && c.tipo !== 'cartao_credito').reduce((a, c) => a + saldoDe(c), 0)
+  const total = contas.filter((c) => c.ativo).reduce((a, c) => a + saldoDe(c), 0)
 
   return (
     <>
@@ -52,6 +55,8 @@ export function Contas() {
             ))}
           </div>
         )}
+
+        <p className="mt-4">Os cartões de crédito ficam em <Link className="font-bold text-cobalto underline" to="/financeiro/cartoes">Cartões</Link>.</p>
 
         <div className="mb-4 mt-12 flex flex-wrap items-center justify-between gap-3">
           <h2 className="titulo">Categorias</h2>
