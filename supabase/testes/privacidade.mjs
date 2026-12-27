@@ -24,7 +24,7 @@ async function pessoa(nome) {
   const { user } = ok(await chefe.auth.admin.createUser({ email, password: 'senha-de-teste-123', email_confirm: true }), nome)
   const c = createClient(URL_API, env.PUBLISHABLE_KEY ?? env.ANON_KEY, semSessao)
   ok(await c.auth.signInWithPassword({ email, password: 'senha-de-teste-123' }), nome)
-  return { id: user.id, c }
+  return { id: user.id, email, c }
 }
 
 /** Uma linha de cada tabela, como o site grava. */
@@ -45,7 +45,9 @@ async function preencher(c) {
   await por('fin_transferencias', { origem_id: conta.id, destino_id: outra.id, valor: 5, data: '2026-01-12' })
   ok(await c.from('fin_email_config').insert({ para: ['ana@exemplo.test'] }), 'fin_email_config')
   linhas.fin_email_config = ok(await c.from('fin_email_config').select().single(), 'fin_email_config')
-  return { linhas, conta, outra, cartao, categoria, parc, lanc, cofre }
+  const lista = await por('compras_listas', { nome: 'Só minha' })
+  await por('compras_itens', { lista_id: lista.id, nome: 'Presente' })
+  return { linhas, lista, conta, outra, cartao, categoria, parc, lanc, cofre }
 }
 
 const ana = await pessoa('ana')
@@ -63,7 +65,7 @@ da.linhas.fin_email_envios = ok(await chefe.from('fin_email_envios').insert({ us
 
 // 1. toda tabela e view publicada pela API: a Bia só vê o que é dela, e quem não entrou não vê nada
 const api = await (await fetch(`${URL_API}/rest/v1/`, { headers: { apikey: env.SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SERVICE_ROLE_KEY}` } })).json()
-const DO_HUB = ['hub_admins', 'hub_email_remetente'] // testadas à parte, no item 5
+const DO_HUB = ['hub_admins', 'hub_email_remetente', 'hub_grupos', 'hub_membros', 'hub_convites'] // testadas à parte, nos itens 5 e 6
 const tabelas = Object.keys(api.definitions)
 conferir(tabelas.length > 10, 'a lista de tabelas da API veio vazia')
 const visitante = createClient(URL_API, env.PUBLISHABLE_KEY ?? env.ANON_KEY, semSessao)
@@ -115,6 +117,8 @@ await nega('pagamento pela conta da Ana', bia.c.from('fin_pagamentos_cartao').in
 await nega('cofrinho da Ana', bia.c.from('fin_cofrinho_movs').insert({ cofrinho_id: da.cofre.id, tipo: 'inicial', valor: 1, data: '2026-01-01' }))
 await nega('cofrinho com a conta da Ana', bia.c.from('fin_cofrinho_movs').insert({ cofrinho_id: db.cofre.id, conta_id: da.conta.id, tipo: 'guardar', valor: 1, data: '2026-01-01' }))
 await nega('transferência para a Ana', bia.c.from('fin_transferencias').insert({ origem_id: db.conta.id, destino_id: da.conta.id, valor: 1, data: '2026-01-01' }))
+await nega('item na lista da Ana', bia.c.from('compras_itens').insert({ lista_id: da.lista.id, nome: 'x' }))
+await nega('item na lista da Ana pela função', bia.c.rpc('compras_adicionar', { p_lista: da.lista.id, p_nome: 'Presente' }))
 await nega('comprovante no lançamento da Ana', bia.c.from('fin_comprovantes').insert({ lancamento_id: da.lanc.id, nome: 'x', caminho: `${bia.id}/x` }))
 // funções do banco
 await bia.c.rpc('fin_mudar_fechamento', { p_conta: da.cartao.id, p_fatura: '2026-02-01', p_data: null })
@@ -137,10 +141,61 @@ conferir(ok(await bia.c.rpc('hub_sou_admin'), 'admin') === false, 'usuário novo
 await nega('a Bia virou administradora', bia.c.from('hub_admins').insert({ user_id: bia.id }))
 await nega('a Bia trocou a chave do Resend', bia.c.rpc('fin_email_salvar_chave', { p_chave: 're_1234567890abc' }))
 await nega('a Bia gravou o remetente', bia.c.from('hub_email_remetente').insert({ dominio: 'exemplo.test' }))
-for (const t of DO_HUB) conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: visível para quem não administra`)
+for (const t of ['hub_admins', 'hub_email_remetente']) conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: visível para quem não administra`)
+
+// 6. grupo: a Ana e o Caio ligam as contas; a Bia fica de fora
+const caio = await pessoa('caio')
+ok(await ana.c.rpc('hub_convidar', { p_email: caio.email, p_nome: 'Ana' }), 'convidar')
+const [convite] = ok(await caio.c.from('hub_convites').select('*'), 'convite')
+conferir(convite?.de_nome === 'Ana', 'o convite não chegou ao Caio')
+conferir(ok(await bia.c.from('hub_convites').select('*'), 'convites').length === 0, 'a Bia vê o convite do Caio')
+await nega('a Bia aceitou o convite do Caio', bia.c.rpc('hub_aceitar_convite', { p_id: convite.id, p_nome: 'Bia' }))
+await nega('a Ana aceitou o próprio convite', ana.c.rpc('hub_aceitar_convite', { p_id: convite.id, p_nome: 'Ana' }))
+await bia.c.rpc('hub_apagar_convite', { p_id: convite.id })
+ok(await caio.c.rpc('hub_aceitar_convite', { p_id: convite.id, p_nome: 'Caio' }), 'aceitar')
+const grupo = ok(await ana.c.rpc('hub_meu_grupo'), 'grupo')
+conferir(grupo && grupo === ok(await caio.c.rpc('hub_meu_grupo'), 'grupo'), 'a Ana e o Caio não ficaram no mesmo grupo')
+conferir(ok(await bia.c.rpc('hub_meu_grupo'), 'grupo') === null, 'a Bia tem grupo')
+for (const t of ['hub_grupos', 'hub_membros', 'hub_convites']) {
+  conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: a Bia vê o grupo dos outros`)
+  await nega(`${t}: gravação direta liberada`, bia.c.from(t).insert(t === 'hub_membros' ? { grupo_id: grupo, user_id: bia.id, nome: 'Bia' } : {}))
+}
+await nega('a Ana entrou em dois grupos', ana.c.rpc('hub_convidar', { p_email: bia.email, p_nome: 'Ana' }))
+// estar no grupo não abre o financeiro
+for (const t of tabelas.filter((t) => t.startsWith('fin_')))
+  conferir(ok(await caio.c.from(t).select('*'), t).length === 0, `${t}: o Caio vê o que é só da Ana`)
+
+// 7. listas de compras: a compartilhada é dos dois; a outra continua só da Ana
+const dosDois = ok(await ana.c.from('compras_listas').insert({ nome: 'Mercado', grupo_id: grupo }).select().single(), 'lista dos dois')
+await nega('a Bia criou lista no grupo dos outros', bia.c.from('compras_listas').insert({ nome: 'x', grupo_id: grupo }))
+await nega('a Bia pôs item na lista dos dois', bia.c.rpc('compras_adicionar', { p_lista: dosDois.id, p_nome: 'x' }))
+ok(await ana.c.rpc('compras_adicionar', { p_lista: dosDois.id, p_nome: 'Leite', p_quantidade: '2' }), 'item')
+const listasDoCaio = ok(await caio.c.from('compras_listas').select('*'), 'listas')
+conferir(listasDoCaio.length === 1 && listasDoCaio[0].id === dosDois.id, 'o Caio não vê só a lista dos dois')
+const itensDoCaio = ok(await caio.c.from('compras_itens').select('*'), 'itens')
+conferir(itensDoCaio.length === 1 && itensDoCaio[0].nome === 'Leite', 'o Caio não vê só os itens da lista dos dois')
+ok(await caio.c.from('compras_itens').update({ estado: 'carrinho' }).eq('id', itensDoCaio[0].id), 'marcar')
+await bia.c.rpc('compras_terminar', { p_itens: [itensDoCaio[0].id] })
+const leite = async () => ok(await ana.c.from('compras_itens').select('*').eq('lista_id', dosDois.id).single(), 'leite')
+conferir((await leite()).estado === 'carrinho', 'o Caio não marcou, ou a Bia terminou a compra dos outros')
+ok(await caio.c.rpc('compras_terminar', { p_itens: [itensDoCaio[0].id] }), 'terminar')
+ok(await caio.c.rpc('compras_adicionar', { p_lista: dosDois.id, p_nome: 'leite' }), 'de novo')
+const denovo = await leite()
+conferir(denovo.estado === 'comprar' && denovo.vezes === 1 && denovo.quantidade === '2', 'o produto repetido não voltou para a lista')
+await nega('o Caio passou o item para outra lista', caio.c.from('compras_itens').update({ lista_id: da.lista.id }).eq('id', denovo.id))
+// só quem criou muda ou apaga a lista
+await caio.c.from('compras_listas').update({ nome: 'x', grupo_id: null }).eq('id', dosDois.id)
+await caio.c.from('compras_listas').delete().eq('id', dosDois.id)
+const intacta = ok(await ana.c.from('compras_listas').select('*').eq('id', dosDois.id), 'lista')[0]
+conferir(intacta?.nome === 'Mercado' && intacta.grupo_id === grupo, 'o Caio mudou ou apagou a lista da Ana')
+// contas separadas: a lista fica com quem criou
+ok(await caio.c.rpc('hub_encerrar_grupo'), 'separar')
+conferir(ok(await caio.c.from('compras_listas').select('*'), 'listas').length === 0, 'separado, o Caio ainda vê a lista da Ana')
+conferir(ok(await caio.c.from('compras_itens').select('*'), 'itens').length === 0, 'separado, o Caio ainda vê os itens da Ana')
+conferir(ok(await ana.c.from('compras_listas').select('*'), 'listas').length === 2, 'separada, a Ana perdeu uma lista')
 
 await chefe.storage.from('comprovantes').remove([caminho])
-for (const p of [ana, bia]) await chefe.auth.admin.deleteUser(p.id)
+for (const p of [ana, bia, caio]) await chefe.auth.admin.deleteUser(p.id)
 
 if (falhas.length) {
   console.error(`${falhas.length} falhas de privacidade:\n- ${falhas.join('\n- ')}`)
