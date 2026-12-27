@@ -1,0 +1,22 @@
+name: Manter Supabase ativo
+
+# O plano grátis do Supabase pausa o projeto após 7 dias sem uso.
+# Este job faz uma consulta leve 2x por semana para evitar a pausa.
+on:
+  schedule:
+    - cron: '17 12 * * 1,4'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consulta leve no banco
+        env:
+          URL: ${{ vars.VITE_SUPABASE_URL }}
+          KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/fin_categorias?select=id&limit=1" -H "apikey: $KEY")
+          echo "HTTP $code"
+          # 2xx ou 401/403 = o banco respondeu (anônimo não tem acesso aos dados, o que é esperado)
+          case "$code" in 2*|401|403) exit 0 ;; *) exit 1 ;; esac
