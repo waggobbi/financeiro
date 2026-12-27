@@ -102,6 +102,8 @@ export function agruparFaturas(itens: Lancamento[], contas: Conta[], soFalta = f
       assinatura_id: null,
       observacao: null,
       data_compra: null,
+      etiquetas: [],
+      anexos: 0,
     })
   }
   return saida.sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento))

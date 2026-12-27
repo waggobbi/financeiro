@@ -465,6 +465,11 @@
     // },
   },
 
+  "functions": {
+    // confere sozinha quem chamou: o banco (segredo do Vault) ou alguém com login no hub
+    "emails": { "verify_jwt": false }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,

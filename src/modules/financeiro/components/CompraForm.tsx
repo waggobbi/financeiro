@@ -1,10 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
 import { deslocaMes, divideParcelas, hoje, metade, moeda, nomeMes, parseValor } from '../../../lib/format'
-import { excluirLancamento } from '../api'
 import { criarAssinatura, criarCompra, editarCompra } from '../cartoes'
+import { trocarLancamento, useComprovantes } from '../comprovantes'
 import { faturaAberta, faturaDaCompra, fechamentoDa, semDataDeCompra, vencimentoDa, type Cartao } from '../faturas'
 import type { Categoria, FechamentoAlterado, Lancamento } from '../types'
+import { CampoComprovantes } from './CampoComprovantes'
+import { CampoEtiquetas } from './CampoEtiquetas'
 import { Divisao } from './Divisao'
 
 type Forma = 'avista' | 'parcelado' | 'recorrente'
@@ -51,6 +53,8 @@ export function CompraForm({
   const [dividida, setDividida] = useState(inicial?.valor_compra != null)
   const [estorno, setEstorno] = useState(inicial?.tipo === 'entrada')
   const [obs, setObs] = useState(inicial?.observacao ?? '')
+  const [etiquetas, setEtiquetas] = useState(inicial?.etiquetas ?? [])
+  const comp = useComprovantes(inicial?.id)
   // null = segue a data da compra
   const [faturaManual, setFaturaManual] = useState<string | null>(inicial?.fatura?.slice(0, 7) ?? padrao)
   const [erro, setErro] = useState<string | null>(null)
@@ -89,30 +93,36 @@ export function CompraForm({
     setErro(null)
     setSalvando(true)
     try {
+      let id = comp.salvoId
       const comum = {
         tipo: estorno ? ('entrada' as const) : ('saida' as const),
         descricao: descricao.trim(),
         categoria_id: catId || null,
         observacao: obs.trim() || null,
+        etiquetas,
         // sem data, a parcela guarda o vencimento da fatura em que está
         data_compra: semData ? vencimentoDa(cartao, fatura) : data,
         fatura,
       }
-      if (recorrente) {
-        await criarAssinatura({
+      if (id) {
+        // já salvou antes e só o envio do comprovante falhou
+      } else if (recorrente) {
+        id = await criarAssinatura({
           conta_id: cartao.id,
           descricao: comum.descricao,
           valor: v,
           dividida,
           categoria_id: comum.categoria_id,
           observacao: comum.observacao,
+          etiquetas,
           data_inicio: data,
         })
-        if (inicial) await excluirLancamento(inicial.id)
+        if (inicial) await trocarLancamento(inicial.id, id)
       } else if (inicial && !novoParcelado) {
         await editarCompra(inicial, { ...comum, valor: minha, valor_compra: dividida ? v : null }, semData)
+        id = inicial.id
       } else {
-        await criarCompra({
+        id = await criarCompra({
           ...comum,
           conta_id: cartao.id,
           vencimentos: antiga ? lancar!.map((_, i) => vencimentoDa(cartao, deslocaMes(fatura, i))) : undefined,
@@ -120,8 +130,9 @@ export function CompraForm({
           valoresCompra: dividida ? (novoParcelado ? cheias!.slice(primeira! - 1) : [v]) : null,
           parcelado: novoParcelado ? { total: total!, primeira: primeira!, valorTotal: Math.round(todas!.reduce((a, b) => a + b, 0) * 100) / 100 } : null,
         })
-        if (inicial) await excluirLancamento(inicial.id) // à vista que virou parcelada
+        if (inicial) await trocarLancamento(inicial.id, id) // à vista que virou parcelada
       }
+      await comp.enviar(id)
       onMudou()
       if (!outra) return onFechar()
       setAviso(`${descricao.trim()} ${recorrente ? 'entra todo mês a partir da' : 'lançado na'} fatura de ${nomeMes(fatura).toLowerCase()}.`)
@@ -136,6 +147,8 @@ export function CompraForm({
       setDividida(false)
       setEstorno(false)
       setObs('')
+      setEtiquetas([])
+      comp.limpar()
       setFaturaManual(padrao)
       campoDescricao.current?.focus()
     } catch (e) {
@@ -266,6 +279,8 @@ export function CompraForm({
         <span className="label">Observação</span>
         <input className="input" value={obs} onChange={(e) => setObs(e.target.value)} />
       </label>
+      <CampoEtiquetas valor={etiquetas} onMudar={setEtiquetas} />
+      <CampoComprovantes c={comp} />
       {!recorrente && (
         <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={estorno} onChange={(e) => setEstorno(e.target.checked)} />
@@ -273,7 +288,7 @@ export function CompraForm({
         </label>
       )}
       {editandoParcela && (
-        <p className="text-sm text-suave">Parcela {inicial!.parcela_num}. Valor e fatura mudam só nesta parcela; descrição, {!semData && 'data, '}categoria{cartao.de_terceiro && ', divisão'} e observação mudam em todas.</p>
+        <p className="text-sm text-suave">Parcela {inicial!.parcela_num}. Valor e fatura mudam só nesta parcela; descrição, {!semData && 'data, '}categoria{cartao.de_terceiro && ', divisão'}, observação e etiquetas mudam em todas.</p>
       )}
       <div className="flex flex-wrap justify-end gap-2 pt-2">
         {!inicial && <button className="btn-ghost" value="outra" disabled={salvando}>Salvar e lançar outra</button>}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { divideParcelas, hoje, somaMeses } from '../../lib/format'
-import type { Categoria, Conta, Lancamento, Parcelamento, Tipo } from './types'
+import type { Categoria, Conta, Lancamento, Parcelamento, Tipo, Transferencia } from './types'
 
 const num = <T extends Record<string, unknown>>(r: T, campos: (keyof T)[]): T => {
   const o = { ...r }
@@ -60,6 +60,13 @@ export async function excluirCategoria(id: string) {
   ok(await supabase.from('fin_categorias').delete().eq('id', id))
 }
 
+/** Colunas de um lançamento, mais a contagem de comprovantes. Leia as linhas com lerLancamento. */
+export const COLUNAS_LANC = '*, fin_comprovantes(count)'
+export type LinhaLanc = Lancamento & { fin_comprovantes: { count: number }[] }
+export function lerLancamento({ fin_comprovantes, ...l }: LinhaLanc): Lancamento {
+  return { ...num(l as Lancamento, ['valor', 'valor_compra', 'valor_pago']), anexos: fin_comprovantes[0]?.count ?? 0 }
+}
+
 export type FiltroLanc = { de?: string; ate?: string; pendentes?: boolean; tipo?: Tipo; parcelamentoId?: string }
 
 let geradas: string | null = null
@@ -79,19 +86,20 @@ export async function gerarRecorrentes() {
 
 export async function listarLancamentos(f: FiltroLanc = {}): Promise<Lancamento[]> {
   await gerarRecorrentes()
-  let q = supabase.from('fin_lancamentos').select('*')
+  let q = supabase.from('fin_lancamentos').select(COLUNAS_LANC)
   if (f.de) q = q.gte('data_vencimento', f.de)
   if (f.ate) q = q.lte('data_vencimento', f.ate)
   if (f.pendentes) q = q.is('data_pagamento', null)
   if (f.tipo) q = q.eq('tipo', f.tipo)
   if (f.parcelamentoId) q = q.eq('parcelamento_id', f.parcelamentoId)
-  const d = ok(await q.order('data_vencimento').order('created_at'))
-  return d.map((l: Lancamento) => num(l, ['valor', 'valor_compra', 'valor_pago']))
+  return (ok(await q.order('data_vencimento').order('created_at')) as LinhaLanc[]).map(lerLancamento)
 }
 
-export async function salvarLancamento(l: Partial<Lancamento>) {
-  if (l.id) ok(await supabase.from('fin_lancamentos').update(l).eq('id', l.id))
-  else ok(await supabase.from('fin_lancamentos').insert(l))
+/** Devolve o id do lançamento salvo. */
+export async function salvarLancamento(l: Partial<Lancamento>): Promise<string> {
+  if (!l.id) return (ok(await supabase.from('fin_lancamentos').insert(l).select('id').single()) as { id: string }).id
+  ok(await supabase.from('fin_lancamentos').update(l).eq('id', l.id))
+  return l.id
 }
 export async function excluirLancamento(id: string) {
   ok(await supabase.from('fin_lancamentos').delete().eq('id', id))
@@ -100,9 +108,9 @@ export async function marcarPago(id: string, data: string | null) {
   ok(await supabase.from('fin_lancamentos').update({ data_pagamento: data }).eq('id', id))
 }
 
-/** Cria um parcelamento (valor dividido) ou recorrência (valor repetido) e gera os lançamentos. */
-export async function criarParcelamento(p: Omit<Parcelamento, 'id'> & { valor_parcela?: number; valor_compra?: number | null; observacao?: string | null }) {
-  const { valor_parcela, valor_compra, observacao, ...cab } = p
+/** Cria um parcelamento (valor dividido) ou recorrência (valor repetido) e gera os lançamentos. Devolve o id do primeiro. */
+export async function criarParcelamento(p: Omit<Parcelamento, 'id'> & { valor_parcela?: number; valor_compra?: number | null; observacao?: string | null; etiquetas?: string[] }): Promise<string> {
+  const { valor_parcela, valor_compra, observacao, etiquetas, ...cab } = p
   const valores =
     p.modo === 'parcelado'
       ? divideParcelas(p.valor_total, p.num_parcelas)
@@ -120,12 +128,14 @@ export async function criarParcelamento(p: Omit<Parcelamento, 'id'> & { valor_pa
     parcelamento_id: criado.id,
     parcela_num: i + 1,
     observacao: observacao ?? null,
+    etiquetas: etiquetas ?? [],
   }))
-  const res = await supabase.from('fin_lancamentos').insert(linhas)
+  const res = await supabase.from('fin_lancamentos').insert(linhas).select('id, parcela_num')
   if (res.error) {
     await supabase.from('fin_parcelamentos').delete().eq('id', criado.id)
     throw new Error(res.error.message)
   }
+  return res.data.find((l) => l.parcela_num === 1)!.id
 }
 
 export async function listarParcelamentos(): Promise<Parcelamento[]> {
@@ -177,6 +187,24 @@ export function useCadastros() {
 }
 
 export async function listarTodasParcelas(): Promise<Lancamento[]> {
-  const d = ok(await supabase.from('fin_lancamentos').select('*').not('parcelamento_id', 'is', null).order('data_vencimento'))
-  return d.map((l: Lancamento) => num(l, ['valor', 'valor_compra', 'valor_pago']))
+  const d = ok(await supabase.from('fin_lancamentos').select(COLUNAS_LANC).not('parcelamento_id', 'is', null).order('data_vencimento'))
+  return (d as LinhaLanc[]).map(lerLancamento)
+}
+
+export async function listarTransferencias(): Promise<Transferencia[]> {
+  const todas: Transferencia[] = []
+  for (let i = 0; ; i += 1000) {
+    const d = ok(
+      await supabase.from('fin_transferencias').select('*').order('data', { ascending: false }).order('created_at', { ascending: false }).order('id').range(i, i + 999),
+    ) as Transferencia[]
+    todas.push(...d.map((t) => ({ ...t, valor: Number(t.valor) })))
+    if (d.length < 1000) return todas
+  }
+}
+export async function salvarTransferencia(t: Omit<Transferencia, 'id'> & { id?: string }) {
+  if (t.id) ok(await supabase.from('fin_transferencias').update(t).eq('id', t.id))
+  else ok(await supabase.from('fin_transferencias').insert(t))
+}
+export async function excluirTransferencia(id: string) {
+  ok(await supabase.from('fin_transferencias').delete().eq('id', id))
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Erro } from '../../../components/Erro'
 import { Modal } from '../../../components/Modal'
@@ -7,6 +7,7 @@ import { dataBR, hoje, limitesMes, mesAtual, moeda, nomeMes, somaMeses } from '.
 import { listarLancamentos, listarParcelamentos, listarSaldos, listarTodasParcelas, marcarPago, salvarConta, useCadastros, useCarregar } from '../api'
 import { useCofrinhos } from '../cofrinhoApi'
 import { guardadoNoMes } from '../cofrinho'
+import { limparSoltos } from '../comprovantes'
 import { BarraParcelas } from '../components/BarraParcelas'
 import { Calendario } from '../components/Calendario'
 import { MovCofrinhoForm } from '../components/CofrinhoForms'
@@ -43,6 +44,7 @@ export function ResumoFinanceiro() {
     ])
     return { mes: mesPedido, doMes, pendentes, saldos, parcelamentos: resumirParcelamentos(ps, parcelas) }
   }, [mesPedido])
+  useEffect(() => void limparSoltos(), [])
   const [aberto, setAberto] = useState<Aberto>(null)
   const [erroAcao, setErroAcao] = useState<string | null>(null)
 

@@ -4,6 +4,8 @@ import { APagar } from './pages/APagar'
 import { Cartoes } from './pages/Cartoes'
 import { Cofrinhos } from './pages/Cofrinhos'
 import { Contas } from './pages/Contas'
+import { Emails } from './pages/Emails'
+import { Etiquetas } from './pages/Etiquetas'
 import { Lancamentos } from './pages/Lancamentos'
 import { Parcelamentos } from './pages/Parcelamentos'
 import { ResumoFinanceiro } from './pages/Resumo'
@@ -19,7 +21,9 @@ export const financeiro: HubModule = {
     { to: '/financeiro/cofrinho', label: 'Cofrinho' },
     { to: '/financeiro/a-pagar', label: 'A pagar' },
     { to: '/financeiro/parcelamentos', label: 'Parcelamentos' },
+    { to: '/financeiro/etiquetas', label: 'Etiquetas' },
     { to: '/financeiro/contas', label: 'Contas' },
+    { to: '/financeiro/emails', label: 'E-mails' },
   ],
   acao: { label: 'Novo lançamento', Componente: NovoLancamento },
   rotas: [
@@ -29,6 +33,8 @@ export const financeiro: HubModule = {
     { path: 'financeiro/cofrinho', element: <Cofrinhos /> },
     { path: 'financeiro/a-pagar', element: <APagar /> },
     { path: 'financeiro/parcelamentos', element: <Parcelamentos /> },
+    { path: 'financeiro/etiquetas', element: <Etiquetas /> },
     { path: 'financeiro/contas', element: <Contas /> },
+    { path: 'financeiro/emails', element: <Emails /> },
   ],
 }

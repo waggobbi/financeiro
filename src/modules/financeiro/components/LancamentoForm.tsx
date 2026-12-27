@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
 import { divideParcelas, hoje, metade, moeda, parseValor } from '../../../lib/format'
-import { criarParcelamento, excluirLancamento, salvarLancamento } from '../api'
+import { criarParcelamento, salvarLancamento } from '../api'
 import { criarAssinatura, criarCompra, faturaPara } from '../cartoes'
+import { trocarLancamento, useComprovantes } from '../comprovantes'
 import { cartaoConfigurado, ehCartao } from '../faturas'
 import type { Categoria, Conta, Lancamento, Tipo } from '../types'
+import { CampoComprovantes } from './CampoComprovantes'
+import { CampoEtiquetas } from './CampoEtiquetas'
 import { Divisao } from './Divisao'
 
 type Repetir = 'nao' | 'parcelado' | 'recorrente'
@@ -36,6 +39,8 @@ export function LancamentoForm({
   const [contaId, setContaId] = useState(inicial?.conta_id ?? contas.find((c) => c.ativo && !ehCartao(c))?.id ?? '')
   const [catId, setCatId] = useState(inicial?.categoria_id ?? '')
   const [obs, setObs] = useState(inicial?.observacao ?? '')
+  const [etiquetas, setEtiquetas] = useState(inicial?.etiquetas ?? [])
+  const comp = useComprovantes(inicial?.id)
   const [repetir, setRepetir] = useState<Repetir>(repetirInicial)
   const [n, setN] = useState('12')
   const [divididaMarcada, setDividida] = useState(false)
@@ -61,24 +66,30 @@ export function LancamentoForm({
     setSalvando(true)
     setErro(null)
     try {
+      let id = comp.salvoId
       const comum = {
         tipo,
         descricao: descricao.trim(),
         conta_id: contaId || null,
         categoria_id: catId || null,
+        etiquetas,
       }
-      if (assinatura) {
-        await criarAssinatura({
+      if (id) {
+        // já salvou antes e só o envio do comprovante falhou
+      } else if (assinatura) {
+        id = await criarAssinatura({
           conta_id: conta.id,
           descricao: comum.descricao,
           valor: v,
           dividida,
           categoria_id: comum.categoria_id,
           observacao: obs || null,
+          etiquetas,
           data_inicio: venc,
         })
+        if (inicial) await trocarLancamento(inicial.id, id)
       } else if (noCartao && cartaoConfigurado(conta)) {
-        await criarCompra({
+        id = await criarCompra({
           ...comum,
           conta_id: conta.id,
           observacao: obs || null,
@@ -88,9 +99,9 @@ export function LancamentoForm({
           valoresCompra: dividida ? (repetir === 'parcelado' ? divideParcelas(v, parcelas) : [v]) : null,
           parcelado: repetir === 'parcelado' ? { total: parcelas, primeira: 1, valorTotal: minha } : null,
         })
-        if (inicial) await excluirLancamento(inicial.id)
+        if (inicial) await trocarLancamento(inicial.id, id)
       } else if (!editando && repetir !== 'nao') {
-        await criarParcelamento({
+        id = await criarParcelamento({
           ...comum,
           modo: repetir,
           valor_total: repetir === 'parcelado' ? minha : minha * parcelas,
@@ -100,7 +111,7 @@ export function LancamentoForm({
           observacao: obs || null,
         })
       } else {
-        await salvarLancamento({
+        id = await salvarLancamento({
           ...comum,
           id: inicial?.id,
           valor: v,
@@ -109,6 +120,7 @@ export function LancamentoForm({
           observacao: obs || null,
         })
       }
+      await comp.enviar(id)
       onSalvo()
     } catch (e) {
       setErro((e as Error).message)
@@ -209,6 +221,8 @@ export function LancamentoForm({
         <span className="label">Observação</span>
         <textarea className="input" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} />
       </label>
+      <CampoEtiquetas valor={etiquetas} onMudar={setEtiquetas} />
+      <CampoComprovantes c={comp} />
       {editando && inicial?.parcelamento_id && (
         <p className="text-sm text-suave">Esta é a parcela {inicial.parcela_num}. A alteração vale só para ela.</p>
       )}

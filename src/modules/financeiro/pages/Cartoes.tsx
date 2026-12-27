@@ -11,6 +11,7 @@ import { AssinaturaForm } from '../components/AssinaturaForm'
 import { CartaoForm } from '../components/CartaoForm'
 import { CompraForm } from '../components/CompraForm'
 import { ComprasRecorrentes } from '../components/ComprasRecorrentes'
+import { Marcas } from '../components/Marcas'
 import { DividaCartao } from '../components/DividaCartao'
 import { FechamentoForm, PagarForm } from '../components/FaturaModais'
 import { aCobrar, cartaoConfigurado, dividaCom, ehCartao, faturaAberta, fechamentoDa, fechamentoNormal, semDataDeCompra, somaFatura, somaFalta, statusFatura, vencimentoDa, type Cartao, type StatusFatura } from '../faturas'
@@ -396,6 +397,7 @@ function Fatura({
                           </span>
                           {cat && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: cat.cor }} />{cat.nome}</span>}
                           {l.valor_compra != null && <span>{conferindo ? `Dividida, sua parte ${moeda(l.valor)}` : `Dividida, metade de ${moeda(l.valor_compra)}`}</span>}
+                          <Marcas l={l} />
                           {!conferindo && l.conferido && <span className="flex items-center gap-0.5"><Icone nome="check" tamanho={14} />Conferida</span>}
                           {!l.data_pagamento && l.valor_pago > 0 && <span className="font-semibold text-cobalto">Faltam {moeda(l.valor - l.valor_pago)}</span>}
                           {l.data_pagamento && status !== 'paga' && <span className="font-semibold text-cobalto">Pago</span>}

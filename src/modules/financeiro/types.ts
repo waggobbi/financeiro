@@ -55,6 +55,9 @@ export type Lancamento = {
   conferido: boolean
   /** cobrança de uma compra recorrente */
   assinatura_id: string | null
+  etiquetas: string[]
+  /** quantos comprovantes tem (contado na leitura) */
+  anexos: number
 }
 
 /** Compra que se repete todo mês no cartão, sem data para acabar. O banco lança as cobranças. */
@@ -69,6 +72,17 @@ export type Assinatura = {
   observacao: string | null
   dia: number
   data_inicio: string
+  etiquetas: string[]
+}
+
+/** Dinheiro que mudou de conta. Não é entrada nem saída. Conta nula = foi excluída. */
+export type Transferencia = {
+  id: string
+  origem_id: string | null
+  destino_id: string | null
+  valor: number
+  data: string
+  observacao: string | null
 }
 
 export type Parcelamento = {
