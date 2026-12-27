@@ -24,7 +24,7 @@ async function pessoa(nome) {
   const { user } = ok(await chefe.auth.admin.createUser({ email, password: 'senha-de-teste-123', email_confirm: true }), nome)
   const c = createClient(URL_API, env.PUBLISHABLE_KEY ?? env.ANON_KEY, semSessao)
   ok(await c.auth.signInWithPassword({ email, password: 'senha-de-teste-123' }), nome)
-  return { id: user.id, c }
+  return { id: user.id, email, c }
 }
 
 /** Uma linha de cada tabela, como o site grava. */
@@ -63,7 +63,7 @@ da.linhas.fin_email_envios = ok(await chefe.from('fin_email_envios').insert({ us
 
 // 1. toda tabela e view publicada pela API: a Bia só vê o que é dela, e quem não entrou não vê nada
 const api = await (await fetch(`${URL_API}/rest/v1/`, { headers: { apikey: env.SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SERVICE_ROLE_KEY}` } })).json()
-const DO_HUB = ['hub_admins', 'hub_email_remetente'] // testadas à parte, no item 5
+const DO_HUB = ['hub_admins', 'hub_email_remetente', 'hub_grupos', 'hub_membros', 'hub_convites'] // testadas à parte, nos itens 5 e 6
 const tabelas = Object.keys(api.definitions)
 conferir(tabelas.length > 10, 'a lista de tabelas da API veio vazia')
 const visitante = createClient(URL_API, env.PUBLISHABLE_KEY ?? env.ANON_KEY, semSessao)
@@ -137,10 +137,32 @@ conferir(ok(await bia.c.rpc('hub_sou_admin'), 'admin') === false, 'usuário novo
 await nega('a Bia virou administradora', bia.c.from('hub_admins').insert({ user_id: bia.id }))
 await nega('a Bia trocou a chave do Resend', bia.c.rpc('fin_email_salvar_chave', { p_chave: 're_1234567890abc' }))
 await nega('a Bia gravou o remetente', bia.c.from('hub_email_remetente').insert({ dominio: 'exemplo.test' }))
-for (const t of DO_HUB) conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: visível para quem não administra`)
+for (const t of ['hub_admins', 'hub_email_remetente']) conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: visível para quem não administra`)
+
+// 6. grupo: a Ana e o Caio ligam as contas; a Bia fica de fora
+const caio = await pessoa('caio')
+ok(await ana.c.rpc('hub_convidar', { p_email: caio.email, p_nome: 'Ana' }), 'convidar')
+const [convite] = ok(await caio.c.from('hub_convites').select('*'), 'convite')
+conferir(convite?.de_nome === 'Ana', 'o convite não chegou ao Caio')
+conferir(ok(await bia.c.from('hub_convites').select('*'), 'convites').length === 0, 'a Bia vê o convite do Caio')
+await nega('a Bia aceitou o convite do Caio', bia.c.rpc('hub_aceitar_convite', { p_id: convite.id, p_nome: 'Bia' }))
+await nega('a Ana aceitou o próprio convite', ana.c.rpc('hub_aceitar_convite', { p_id: convite.id, p_nome: 'Ana' }))
+await bia.c.rpc('hub_apagar_convite', { p_id: convite.id })
+ok(await caio.c.rpc('hub_aceitar_convite', { p_id: convite.id, p_nome: 'Caio' }), 'aceitar')
+const grupo = ok(await ana.c.rpc('hub_meu_grupo'), 'grupo')
+conferir(grupo && grupo === ok(await caio.c.rpc('hub_meu_grupo'), 'grupo'), 'a Ana e o Caio não ficaram no mesmo grupo')
+conferir(ok(await bia.c.rpc('hub_meu_grupo'), 'grupo') === null, 'a Bia tem grupo')
+for (const t of ['hub_grupos', 'hub_membros', 'hub_convites']) {
+  conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: a Bia vê o grupo dos outros`)
+  await nega(`${t}: gravação direta liberada`, bia.c.from(t).insert(t === 'hub_membros' ? { grupo_id: grupo, user_id: bia.id, nome: 'Bia' } : {}))
+}
+await nega('a Ana entrou em dois grupos', ana.c.rpc('hub_convidar', { p_email: bia.email, p_nome: 'Ana' }))
+// estar no grupo não abre o financeiro
+for (const t of tabelas.filter((t) => t.startsWith('fin_')))
+  conferir(ok(await caio.c.from(t).select('*'), t).length === 0, `${t}: o Caio vê o que é só da Ana`)
 
 await chefe.storage.from('comprovantes').remove([caminho])
-for (const p of [ana, bia]) await chefe.auth.admin.deleteUser(p.id)
+for (const p of [ana, bia, caio]) await chefe.auth.admin.deleteUser(p.id)
 
 if (falhas.length) {
   console.error(`${falhas.length} falhas de privacidade:\n- ${falhas.join('\n- ')}`)
