@@ -1,6 +1,6 @@
 import { deslocaMes, hoje, metade, somaMeses } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
-import { gerarRecorrentes } from './api'
+import { COLUNAS_LANC, gerarRecorrentes, lerLancamento, type LinhaLanc } from './api'
 import { faturaAberta, faturaDaCompra, type Cartao } from './faturas'
 import type { Assinatura, FechamentoAlterado, Lancamento, PagamentoCartao, Tipo } from './types'
 
@@ -19,9 +19,9 @@ export async function listarComprasCartao(): Promise<Lancamento[]> {
   const todas: Lancamento[] = []
   for (let i = 0; ; i += 1000) {
     const d = ok(
-      await supabase.from('fin_lancamentos').select('*').not('fatura', 'is', null).order('data_compra').order('created_at').order('id').range(i, i + 999),
-    ) as Lancamento[]
-    todas.push(...d.map((l) => ({ ...l, valor: Number(l.valor), valor_compra: l.valor_compra == null ? null : Number(l.valor_compra), valor_pago: Number(l.valor_pago) })))
+      await supabase.from('fin_lancamentos').select(COLUNAS_LANC).not('fatura', 'is', null).order('data_compra').order('created_at').order('id').range(i, i + 999),
+    ) as LinhaLanc[]
+    todas.push(...d.map(lerLancamento))
     if (d.length < 1000) return todas
   }
 }
@@ -32,6 +32,7 @@ export type NovaCompra = {
   descricao: string
   categoria_id: string | null
   observacao: string | null
+  etiquetas: string[]
   data_compra: string
   /** quando a data da compra não é conhecida: o vencimento de cada parcela (ver semDataDeCompra) */
   vencimentos?: string[]
@@ -45,7 +46,8 @@ export type NovaCompra = {
   parcelado: { total: number; primeira: number; valorTotal: number } | null
 }
 
-export async function criarCompra(c: NovaCompra) {
+/** Devolve o id do primeiro lançamento criado. */
+export async function criarCompra(c: NovaCompra): Promise<string> {
   let parcelamento_id: string | null = null
   if (c.parcelado) {
     const p = ok(
@@ -78,14 +80,16 @@ export async function criarCompra(c: NovaCompra) {
       conta_id: c.conta_id,
       categoria_id: c.categoria_id,
       observacao: c.observacao,
+      etiquetas: c.etiquetas,
       parcelamento_id,
       parcela_num: c.parcelado ? c.parcelado.primeira + i : null,
     })),
-  )
+  ).select('id, fatura').order('fatura')
   if (res.error) {
     if (parcelamento_id) await supabase.from('fin_parcelamentos').delete().eq('id', parcelamento_id)
     throw new Error(res.error.message)
   }
+  return res.data[0].id
 }
 
 /** Paga tudo o que está em aberto na fatura; o dinheiro sai da conta escolhida. */
@@ -121,18 +125,18 @@ export async function faturaPara(c: Cartao, data: string) {
   return data === hoje() ? faturaAberta(c, data, alterados) : faturaDaCompra(c, data, alterados)
 }
 
-/** Edita uma compra. Em compra parcelada, descrição, categoria, observação e data (se conhecida) valem para todas as parcelas. */
+/** Edita uma compra. Em compra parcelada, descrição, categoria, observação, etiquetas e data (se conhecida) valem para todas as parcelas. */
 export async function editarCompra(
   l: Lancamento,
-  m: Pick<Lancamento, 'tipo' | 'descricao' | 'categoria_id' | 'observacao' | 'valor' | 'valor_compra'> & { data_compra: string; fatura: string },
+  m: Pick<Lancamento, 'tipo' | 'descricao' | 'categoria_id' | 'observacao' | 'etiquetas' | 'valor' | 'valor_compra'> & { data_compra: string; fatura: string },
   semData: boolean,
 ) {
   // mudou o valor: precisa conferir de novo
   const conferido = l.conferido && (m.valor_compra ?? m.valor) === (l.valor_compra ?? l.valor)
   ok(await supabase.from('fin_lancamentos').update({ ...m, conferido, fatura: `${m.fatura}-01` }).eq('id', l.id))
   if (l.parcelamento_id) {
-    const { descricao, categoria_id, observacao } = m
-    ok(await supabase.from('fin_lancamentos').update({ descricao, categoria_id, observacao, ...(semData ? {} : { data_compra: m.data_compra }) }).eq('parcelamento_id', l.parcelamento_id))
+    const { descricao, categoria_id, observacao, etiquetas } = m
+    ok(await supabase.from('fin_lancamentos').update({ descricao, categoria_id, observacao, etiquetas, ...(semData ? {} : { data_compra: m.data_compra }) }).eq('parcelamento_id', l.parcelamento_id))
     ok(await supabase.from('fin_parcelamentos').update({ descricao, categoria_id, ...(semData ? {} : { data_primeira: m.data_compra }) }).eq('id', l.parcelamento_id))
     if ((m.valor_compra != null) !== (l.valor_compra != null)) await dividirParcelas(l.parcelamento_id, m.valor_compra != null)
   }
@@ -163,13 +167,15 @@ export async function listarAssinaturas(): Promise<Assinatura[]> {
   return d.map((a) => ({ ...a, valor: Number(a.valor) }))
 }
 
-/** O banco lança as cobranças assim que a compra recorrente é criada. */
-export async function criarAssinatura(a: Omit<Assinatura, 'id' | 'dia'>) {
-  ok(await supabase.from('fin_assinaturas').insert({ ...a, dia: Number(a.data_inicio.slice(8)) }))
+/** O banco lança as cobranças assim que a compra recorrente é criada. Devolve o id da primeira. */
+export async function criarAssinatura(a: Omit<Assinatura, 'id' | 'dia'>): Promise<string> {
+  const { id } = ok(await supabase.from('fin_assinaturas').insert({ ...a, dia: Number(a.data_inicio.slice(8)) }).select('id').single()) as { id: string }
+  const primeira = ok(await supabase.from('fin_lancamentos').select('id').eq('assinatura_id', id).order('competencia').limit(1).single()) as { id: string }
+  return primeira.id
 }
 
 /** Muda a compra recorrente e as cobranças a partir da data; as anteriores ficam como estão. */
-export async function mudarAssinatura(id: string, desde: string, a: Pick<Assinatura, 'descricao' | 'valor' | 'dividida' | 'categoria_id' | 'observacao' | 'dia'>) {
+export async function mudarAssinatura(id: string, desde: string, a: Pick<Assinatura, 'descricao' | 'valor' | 'dividida' | 'categoria_id' | 'observacao' | 'dia' | 'etiquetas'>) {
   ok(
     await supabase.rpc('fin_mudar_assinatura', {
       p_id: id,
@@ -182,6 +188,8 @@ export async function mudarAssinatura(id: string, desde: string, a: Pick<Assinat
       p_dia: a.dia,
     }),
   )
+  ok(await supabase.from('fin_assinaturas').update({ etiquetas: a.etiquetas }).eq('id', id))
+  ok(await supabase.from('fin_lancamentos').update({ etiquetas: a.etiquetas }).eq('assinatura_id', id).gte('data_compra', desde))
 }
 
 /** Apaga as cobranças a partir da data e para de lançar. */

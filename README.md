@@ -1,7 +1,8 @@
 # Hub Pessoal
 
 Site pessoal com login para organizar a vida. Primeiro módulo: **Financeiro**
-(contas e cartões, entradas e saídas, contas a pagar/receber, parcelamentos, contas mensais e cofrinho que rende CDI).
+(contas e cartões, entradas e saídas, contas a pagar/receber, parcelamentos, contas mensais, transferências, etiquetas, comprovantes,
+cofrinho que rende CDI e avisos por e-mail).
 
 - **Front-end:** React + Vite + TypeScript + Tailwind, site estático no GitHub Pages
 - **Login e banco:** Supabase (Auth com e-mail e senha + Postgres com Row Level Security)
@@ -17,6 +18,15 @@ Site pessoal com login para organizar a vida. Primeiro módulo: **Financeiro**
 5. **Authentication → URL Configuration**: *Site URL* = `https://financeiro.wagnergobbi.com.br` e, em *Redirect URLs*, adicione `https://financeiro.wagnergobbi.com.br/**` (usado no "Esqueci minha senha").
 6. **Project Settings → API Keys**: copie a *Project URL* e a *Publishable key* (`sb_publishable_...`).
    Nunca use a *secret key* no site.
+
+7. **E-mails** (opcional): publique a função e diga ao banco o endereço do projeto. Rode uma vez no SQL Editor:
+   ```sql
+   select vault.create_secret('https://SEU-PROJETO.supabase.co', 'hub_url');
+   ```
+   ```bash
+   npx supabase functions deploy emails --no-verify-jwt   # a função confere sozinha quem chamou
+   ```
+   O resto (chave do [Resend](https://resend.com), remetente, avisos e horário) se configura no hub, em **E-mails**.
 
 ### 2. GitHub
 1. **Settings → Secrets and variables → Actions → Variables**: crie
@@ -43,6 +53,8 @@ use a URL e a publishable key que ele mostra.
 - A publishable key é pública por design; quem protege os dados são as políticas RLS:
   cada tabela `fin_*` só deixa o dono (`auth.uid() = user_id`) ler e gravar.
 - Um gatilho impede apontar um lançamento para conta/categoria de outro usuário.
+- Os comprovantes ficam num bucket privado, numa pasta por usuário; o site abre cada um com um link que vale 10 minutos.
+- A chave do Resend fica cifrada no Vault do Supabase. O site grava, mas não consegue ler.
 - Cadastro aberto deve ficar desligado no Supabase.
 
 ## Como adicionar um módulo (ex.: listas de compras)

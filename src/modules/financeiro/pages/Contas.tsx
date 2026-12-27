@@ -3,24 +3,30 @@ import { Link } from 'react-router'
 import { Erro } from '../../../components/Erro'
 import { Modal } from '../../../components/Modal'
 import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
-import { moeda } from '../../../lib/format'
-import { excluirCategoria, excluirConta, listarSaldos, salvarCategoria, salvarConta, useCadastros, useCarregar } from '../api'
+import { dataBR, moeda } from '../../../lib/format'
+import { excluirCategoria, excluirConta, listarSaldos, listarTransferencias, salvarCategoria, salvarConta, useCadastros, useCarregar } from '../api'
 import { ContaForm } from '../components/ContaForm'
+import { TransferenciaForm } from '../components/TransferenciaForm'
 import { ehCartao } from '../faturas'
-import { CONTA_NOVA, TIPOS_CONTA, type Categoria, type Conta, type Tipo } from '../types'
+import { CONTA_NOVA, TIPOS_CONTA, type Categoria, type Conta, type Tipo, type Transferencia } from '../types'
 
 export function Contas() {
   const cad = useCadastros()
   const saldos = useCarregar(listarSaldos, [])
+  const transf = useCarregar(listarTransferencias, [])
+  const [transferindo, setTransferindo] = useState<Transferencia | 'nova' | null>(null)
+  const [todas, setTodas] = useState(false)
   const [conta, setConta] = useState<Partial<Conta> | null>(null)
   const [cat, setCat] = useState<Partial<Categoria> | null>(null)
   const [erro, setErro] = useState<string | null>(null)
 
-  if (cad.erro || saldos.erro) return <Corpo><Erro msg={cad.erro ?? saldos.erro} /></Corpo>
-  if (!cad.dados || !saldos.dados) return <Carregando />
+  if (cad.erro || saldos.erro || transf.erro) return <Corpo><Erro msg={cad.erro ?? saldos.erro ?? transf.erro} /></Corpo>
+  if (!cad.dados || !saldos.dados || !transf.dados) return <Carregando />
   const { categorias } = cad.dados
   const contas = cad.dados.contas.filter((c) => !ehCartao(c))
-  const recarregar = () => (cad.recarregar(), saldos.recarregar())
+  const recarregar = () => (cad.recarregar(), saldos.recarregar(), transf.recarregar())
+  const nomeConta = (id: string | null) => contas.find((c) => c.id === id)?.nome ?? 'conta excluída'
+  const podeTransferir = contas.filter((c) => c.ativo).length > 1
 
   async function acao(f: () => Promise<void>) {
     try {
@@ -37,7 +43,12 @@ export function Contas() {
 
   return (
     <>
-      <Topo titulo="Contas" acoes={<button className="btn-topo" onClick={() => setConta(CONTA_NOVA)}>Adicionar conta</button>}>
+      <Topo titulo="Contas" acoes={
+          <>
+            <button className="btn-topo" onClick={() => setConta(CONTA_NOVA)}>Adicionar conta</button>
+            {podeTransferir && <button className="btn-topo" onClick={() => setTransferindo('nova')}>Transferir</button>}
+          </>
+        }>
         <Numero rotulo="Saldo, sem cartões de crédito" valor={moeda(total)} destaque />
       </Topo>
       <Corpo>
@@ -57,6 +68,24 @@ export function Contas() {
         )}
 
         <p className="mt-4">Os cartões de crédito ficam em <Link className="font-bold text-cobalto underline" to="/financeiro/cartoes">Cartões</Link>.</p>
+
+        {transf.dados.length > 0 && (
+          <section className="mt-12">
+            <h2 className="titulo mb-3">Transferências</h2>
+            <div className="divide-y divide-claro border-y border-claro">
+              {(todas ? transf.dados : transf.dados.slice(0, 5)).map((t) => (
+                <button key={t.id} className="flex min-h-15 w-full cursor-pointer items-center justify-between gap-3 py-2 text-left hover:bg-nevoa" onClick={() => setTransferindo(t)}>
+                  <span className="min-w-0">
+                    <span className="block text-[17px] font-semibold break-words">De {nomeConta(t.origem_id)} para {nomeConta(t.destino_id)}</span>
+                    <span className="text-sm text-suave">{dataBR(t.data)}{t.observacao && `, ${t.observacao}`}</span>
+                  </span>
+                  <span className="whitespace-nowrap text-[17px] font-bold tabular-nums">{moeda(t.valor)}</span>
+                </button>
+              ))}
+            </div>
+            {transf.dados.length > 5 && <button className="btn-ghost mt-3" onClick={() => setTodas(!todas)}>{todas ? 'Mostrar só as últimas' : `Ver todas (${transf.dados.length})`}</button>}
+          </section>
+        )}
 
         <div className="mb-4 mt-12 flex flex-wrap items-center justify-between gap-3">
           <h2 className="titulo">Categorias</h2>
@@ -78,6 +107,15 @@ export function Contas() {
         </div>
       </Corpo>
 
+      {transferindo && (
+        <Modal titulo={transferindo === 'nova' ? 'Transferir entre contas' : 'Editar transferência'} onClose={() => setTransferindo(null)}>
+          <TransferenciaForm
+            contas={contas}
+            inicial={transferindo === 'nova' ? undefined : transferindo}
+            onPronto={() => (setTransferindo(null), recarregar())}
+          />
+        </Modal>
+      )}
       {conta && (
         <Modal titulo={conta.id ? 'Editar conta' : 'Nova conta'} onClose={() => setConta(null)}>
           <ContaForm

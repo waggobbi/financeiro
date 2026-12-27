@@ -21,7 +21,7 @@ export function Layout() {
       <header className="bg-cobalto text-white">
         <div className="faixa flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 sm:gap-x-7">
           <Link to="/" className="flex min-h-11 items-center text-[21px] font-extrabold">Hub Pessoal</Link>
-          <nav ref={menu} aria-label="Menu" className="order-3 flex min-w-0 basis-full gap-5 overflow-x-auto [scrollbar-width:none] lg:order-none lg:flex-1 lg:basis-0">
+          <nav ref={menu} aria-label="Menu" className="order-3 flex min-w-0 basis-full gap-5 overflow-x-auto [scrollbar-width:none] lg:order-none lg:flex-1 lg:basis-0 lg:gap-3.5 2xl:gap-5">
             {modulos.length > 1 &&
               modulos.map((m) => (
                 <ItemMenu key={m.id} to={m.path} label={m.nome} />

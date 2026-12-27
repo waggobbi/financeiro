@@ -29,7 +29,7 @@ export function Lancamentos() {
       (!tipo || l.tipo === tipo) &&
       (!status || (status === 'pago') === (l.data_pagamento != null)) &&
       (!cat || l.categoria_id === cat) &&
-      (!busca || l.descricao.toLowerCase().includes(busca.toLowerCase())),
+      (!busca || [l.descricao, ...l.etiquetas].some((t) => t.toLowerCase().includes(busca.toLowerCase()))),
   )
   const ent = itens.filter((l) => l.tipo === 'entrada').reduce((a, l) => a + l.valor, 0)
   const sai = itens.filter((l) => l.tipo === 'saida').reduce((a, l) => a + l.valor, 0)
@@ -44,7 +44,7 @@ export function Lancamentos() {
       </Topo>
       <Corpo>
         <div className="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <input aria-label="Buscar" className="input" placeholder="Buscar pela descrição" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <input aria-label="Buscar" className="input" placeholder="Buscar por descrição ou etiqueta" value={busca} onChange={(e) => setBusca(e.target.value)} />
           <select aria-label="Tipo" className="input" value={tipo} onChange={(e) => setTipo(e.target.value as Tipo | '')}>
             <option value="">Entradas e saídas</option>
             <option value="entrada">Só entradas</option>

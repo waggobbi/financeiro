@@ -5,6 +5,7 @@ import { mudarAssinatura } from '../cartoes'
 import type { Cartao } from '../faturas'
 import type { Assinatura, Categoria, Lancamento } from '../types'
 import { Divisao } from './Divisao'
+import { CampoEtiquetas } from './CampoEtiquetas'
 
 /** Muda uma compra recorrente a partir de uma cobrança; as anteriores ficam como estão. */
 export function AssinaturaForm({
@@ -26,6 +27,7 @@ export function AssinaturaForm({
   const [catId, setCatId] = useState(a.categoria_id ?? '')
   const [dividida, setDividida] = useState(a.dividida)
   const [obs, setObs] = useState(a.observacao ?? '')
+  const [etiquetas, setEtiquetas] = useState(a.etiquetas)
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
   const v = parseValor(valor)
@@ -39,7 +41,7 @@ export function AssinaturaForm({
     setErro(null)
     setSalvando(true)
     try {
-      await mudarAssinatura(a.id, cobranca.data_compra!, { descricao: descricao.trim(), valor: v, dividida, categoria_id: catId || null, observacao: obs.trim() || null, dia: d })
+      await mudarAssinatura(a.id, cobranca.data_compra!, { descricao: descricao.trim(), valor: v, dividida, categoria_id: catId || null, observacao: obs.trim() || null, dia: d, etiquetas })
       onPronto()
     } catch (e) {
       setErro((e as Error).message)
@@ -77,6 +79,7 @@ export function AssinaturaForm({
         <span className="label">Observação</span>
         <input className="input" value={obs} onChange={(e) => setObs(e.target.value)} />
       </label>
+      <CampoEtiquetas valor={etiquetas} onMudar={setEtiquetas} />
       <div className="flex justify-end pt-2">
         <button className="btn-primary" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
       </div>
