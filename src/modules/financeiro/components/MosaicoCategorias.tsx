@@ -24,7 +24,7 @@ export function MosaicoCategorias({ itens, categorias }: { itens: Lancamento[]; 
   return (
     <div className="flex flex-col gap-[3px]">
       {linhas.map((linha, i) => (
-        <div key={i} className="flex gap-[3px]" style={{ minHeight: Math.max(76, (linha.reduce((a, [, v]) => a + v, 0) / total) * 230) }}>
+        <div key={i} className="flex gap-[3px]" style={{ minHeight: Math.min(130, Math.max(76, (linha.reduce((a, [, v]) => a + v, 0) / total) * 230)) }}>
           {linha.map(([nome, v], j) => (
             <div key={nome} className={`min-w-[34%] rounded p-3 leading-tight ${TONS[i * 2 + j]}`} style={{ flex: `${v} 1 0` }}>
               <div className="font-semibold break-words">{nome}</div>

@@ -62,14 +62,16 @@ export function Lancamentos() {
             ))}
           </select>
         </div>
-        <div className="grid gap-9 lg:grid-cols-[1.7fr_1fr]">
-          <ListaLancamentos
-            itens={itens}
-            contas={contas}
-            categorias={categorias}
-            onMudou={lanc.recarregar}
-            vazio={lanc.dados.length > 0 ? 'Nenhum lançamento com esses filtros.' : 'Nenhum lançamento neste mês. Use “Novo lançamento” para começar.'}
-          />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-9 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+          <div>
+            <ListaLancamentos
+              itens={itens}
+              contas={contas}
+              categorias={categorias}
+              onMudou={lanc.recarregar}
+              vazio={lanc.dados.length > 0 ? 'Nenhum lançamento com esses filtros.' : 'Nenhum lançamento neste mês. Use “Novo lançamento” para começar.'}
+            />
+          </div>
           {sai > 0 && (
             <section>
               <h2 className="titulo mb-3">Para onde vai o dinheiro</h2>

@@ -39,6 +39,7 @@ export function Calendario({ mes, itens, onDia }: { mes: string; itens: Lancamen
           const data = iso(y, m, i + 1)
           const ls = porDia.get(data) ?? []
           const estado = estadoDoDia(ls)
+          const principal = ls.find((l) => estadoDoDia([l]) === estado)
           const resumo = ls.map((l) => `${l.descricao}, ${moeda(l.valor)}`).join('; ')
           return (
             <button
@@ -49,10 +50,10 @@ export function Calendario({ mes, itens, onDia }: { mes: string; itens: Lancamen
               className={`flex h-13 cursor-pointer flex-col items-start justify-between overflow-hidden rounded p-1.5 text-left transition hover:brightness-95 sm:h-[88px] sm:px-2 ${COR[estado]} ${data === h ? 'shadow-[inset_0_0_0_3px_var(--color-tinta)]' : ''}`}
             >
               <span className="font-bold leading-tight">{i + 1}</span>
-              {ls.length > 0 && (
+              {principal && (
                 <span className="hidden w-full text-[13px] font-semibold leading-tight sm:block">
-                  <span className="block truncate">{ls.length === 1 ? ls[0].descricao : `${ls.length} lançamentos`}</span>
-                  {ls.length === 1 && Math.round(ls[0].valor).toLocaleString('pt-BR')}
+                  <span className="block truncate">{principal.descricao}</span>
+                  {ls.length === 1 ? Math.round(principal.valor).toLocaleString('pt-BR') : `e mais ${ls.length - 1}`}
                 </span>
               )}
             </button>

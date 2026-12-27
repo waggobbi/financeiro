@@ -92,7 +92,7 @@ export function ResumoFinanceiro() {
       <Corpo>
         <Erro msg={erroAcao} />
         {comecando ? (
-          <div className="grid gap-9 lg:grid-cols-[1fr_1.3fr]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
             <PrimeirosPassos
               temConta={contas.length > 0}
               onConta={() => setAberto({ tela: 'conta' })}
@@ -102,7 +102,7 @@ export function ResumoFinanceiro() {
             {calendario}
           </div>
         ) : (
-          <div className="grid gap-9 lg:grid-cols-[1.7fr_1fr]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-9 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
             <section aria-label={`Calendário de ${nome}`}>{calendario}</section>
             <div className="space-y-8">
               <section className="rounded bg-manga p-5">

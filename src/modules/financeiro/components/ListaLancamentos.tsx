@@ -53,22 +53,23 @@ export function ListaLancamentos({
                 title={pendente ? 'Marcar como pago' : 'Desmarcar pagamento'}
                 aria-label={`${pendente ? 'Marcar como pago' : 'Desmarcar pagamento'}: ${l.descricao}`}
                 onClick={() => acao(() => marcarPago(l.id, pendente ? h : null))}
-                className={`flex size-11 shrink-0 cursor-pointer items-center justify-center rounded ${pendente ? (l.tipo === 'saida' ? 'bg-manga text-transparent hover:text-tinta' : 'bg-ceu text-transparent hover:text-tinta') : 'bg-nevoa text-cobalto hover:bg-claro'}`}
+                className={`flex size-11 shrink-0 cursor-pointer items-center justify-center rounded ${pendente ? (l.tipo === 'saida' ? 'bg-manga hover:brightness-95' : 'bg-ceu hover:brightness-95') : 'bg-nevoa text-cobalto hover:bg-claro'}`}
               >
-                <Icone nome="check" />
+                {pendente ? <span className="size-5 rounded-[3px] border-2 border-tinta" /> : <Icone nome="check" />}
               </button>
               <button className="min-h-11 min-w-0 flex-1 cursor-pointer text-left" onClick={() => setEditando(l)}>
                 <div className="truncate text-[17px] font-semibold">
                   {l.descricao}
-                  {l.parcela_num != null && <span className="ml-2 text-sm font-normal text-suave">parcela {l.parcela_num}</span>}
                 </div>
                 <div className="flex flex-wrap gap-x-3 text-sm text-suave">
-                  <span className={atrasado ? 'font-bold text-alerta' : ''}>
-                    {atrasado ? 'Venceu ' : 'Vence '}{dataBR(l.data_vencimento)}
-                  </span>
-                  {!pendente && <span className="font-semibold text-cobalto">pago {dataBR(l.data_pagamento)}</span>}
+                  {pendente ? (
+                    <span className={atrasado ? 'font-bold text-alerta' : ''}>{atrasado ? 'Venceu' : 'Vence'} {dataBR(l.data_vencimento)}</span>
+                  ) : (
+                    <span className="font-semibold text-cobalto">{l.tipo === 'entrada' ? 'Recebido' : 'Pago'} {dataBR(l.data_pagamento)}</span>
+                  )}
+                  {l.parcela_num != null && <span>parcela {l.parcela_num}</span>}
                   {cat && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: cat.cor }} />{cat.nome}</span>}
-                  {conta && <span>{conta.nome}</span>}
+                  {conta && <span className="hidden sm:inline">{conta.nome}</span>}
                 </div>
               </button>
               <div className={`whitespace-nowrap text-right text-[17px] font-bold tabular-nums ${l.tipo === 'entrada' ? 'text-cobalto' : ''}`}>
