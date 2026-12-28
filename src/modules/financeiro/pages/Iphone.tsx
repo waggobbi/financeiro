@@ -58,45 +58,47 @@ export function Iphone() {
               )}
             </Passo>
 
-            <Passo titulo="2. Apple Pay avisa sozinho" ajuda="Funciona nos pagamentos por aproximação. Compras pela internet, Pix e boleto vão pelo passo 3.">
+            <Passo titulo="2. Botão Compartilhar para prints e comprovantes" ajuda="Vale para o app do banco, prints, fotos de nota e PDF.">
               <ol className="list-decimal space-y-2 pl-5">
-                <li>No app <B>Atalhos</B>, abra a aba <B>Automação</B> e toque em <B>+</B>.</li>
-                <li>Escolha <B>Transação</B>. Nas versões mais novas do iOS, ela se chama <B>Carteira</B>.</li>
-                <li>Deixe marcados os cartões que quer acompanhar, escolha <B>Executar Imediatamente</B> e avance.</li>
-                <li>Escolha <B>Nova Automação em Branco</B> e adicione a ação <B>Obter Conteúdo de URL</B>. Cole o endereço.</li>
-                <li>Toque em <B>Mostrar Mais</B>. Em Método, escolha <B>POST</B>. Em Pedir Corpo, escolha <B>Formulário</B>.</li>
-                <li>
-                  Adicione quatro campos do tipo Texto. Nos três últimos, toque em <B>Entrada do Atalho</B> e depois nela de novo, para escolher a parte:
-                  <Campos linhas={[['chave', chave], ['valor', 'Entrada do Atalho: Valor'], ['loja', 'Entrada do Atalho: Comerciante'], ['cartao', 'Entrada do Atalho: Cartão']]} />
-                </li>
-                <li>Adicione a ação <B>Mostrar Notificação</B> e coloque nela o <B>Conteúdo do URL</B>.</li>
-              </ol>
-              <p>O iPhone às vezes não avisa, ou avisa sem o valor. Também avisa quando o pagamento é recusado: nesse caso, descarte o gasto. Teste com uma compra pequena e, nas primeiras semanas, compare com a fatura.</p>
-            </Passo>
-
-            <Passo titulo="3. Botão Compartilhar para prints e comprovantes" ajuda="Vale para o app do banco, prints, fotos de nota e PDF.">
-              <ol className="list-decimal space-y-2 pl-5">
-                <li>Em <B>Atalhos</B>, toque em <B>+</B> e dê o nome <B>Lançar no WM•OS</B>.</li>
-                <li>Toque em <B>ⓘ</B> (se não aparecer, puxe para baixo o painel do Buscar) e ligue <B>Mostrar ao Compartilhar</B>. No iOS mais antigo, o nome é <B>Mostrar na Folha de Compartilhamento</B>. No bloco Receber, deixe só <B>Imagens</B> e <B>PDFs</B>.</li>
-                <li>Adicione <B>Obter Conteúdo de URL</B> com o mesmo endereço e escolha <B>POST</B>.</li>
-                <li>Em <B>Cabeçalhos</B>, adicione um com o nome <B>chave</B>:
+                <li>No app <B>Atalhos</B>, toque em <B>+</B> e dê o nome <B>Lançar no WM•OS</B>.</li>
+                <li>Puxe para baixo o painel do Buscar, toque em <B>ⓘ</B>, ligue <B>Mostrar ao Compartilhar</B> e toque em <B>✓</B>. Aparece o bloco Receber: nele, deixe só <B>Imagens</B> e <B>PDFs</B>.</li>
+                <li>Em <B>Buscar</B>, adicione <B>Obter Conteúdo de URL</B>. Cole o endereço e toque na setinha <B>⌄</B> ao lado dele.</li>
+                <li>Em <B>Método</B>, escolha <B>POST</B>. Em <B>Cabeçalhos</B>, adicione um:
                   <Campos linhas={[['chave', chave]]} />
                 </li>
-                <li>Em <B>Pedir Corpo</B>, escolha <B>Arquivo</B>. Na linha que aparecer, escolha <B>Entrada do Atalho</B>.</li>
-                <li>Adicione <B>Mostrar Notificação</B> com o <B>Conteúdo do URL</B>.</li>
+                <li>Em <B>Pedir Corpo</B>, escolha <B>Arquivo</B>. Na linha de baixo, toque em <B>Escolher Variável</B> e depois em <B>Entrada do Atalho</B>, o texto azul entre os blocos.</li>
+                <li>Adicione <B>Mostrar Notificação</B>, apague o texto que vier e escolha <B>Conteúdo do URL</B> na barra acima do teclado. Saia pela seta <B>{'<'}</B> para salvar.</li>
               </ol>
               <p>Para usar: Compartilhar, depois <B>Lançar no WM•OS</B>. Na primeira vez, o iPhone pergunta se o atalho pode enviar dados para o endereço do hub. Escolha <B>Permitir Sempre</B>.</p>
+            </Passo>
+
+            <Passo titulo="3. Apple Pay avisa sozinho" ajuda="Funciona nos pagamentos por aproximação. Compras pela internet, Pix e boleto vão pelo passo 2.">
+              <ol className="list-decimal space-y-2 pl-5">
+                <li>Crie outro atalho, com o nome <B>Apple Pay no WM•OS</B>. Toque no botão <B>Automação</B>, abaixo do Buscar, depois em <B>Carteira</B>, e escolha a opção de quando um cartão for aproximado.</li>
+                <li>Adicione <B>Obter Conteúdo de URL</B> com o mesmo endereço, <B>POST</B> e o mesmo cabeçalho <B>chave</B> do passo 2.</li>
+                <li>Em <B>Pedir Corpo</B>, escolha <B>Formulário</B> e adicione três campos do tipo Texto. Em cada um, toque em <B>Texto</B>, em <B>Selecionar Variável</B> e em <B>Transação</B>. Depois toque na palavra Transação, já na linha, para escolher a parte:
+                  <Campos linhas={[['valor', 'Transação: Valor'], ['loja', 'Transação: Comerciante'], ['cartao', 'Transação: Cartão']]} />
+                </li>
+                <li>Termine com <B>Mostrar Notificação</B> e o <B>Conteúdo do URL</B>.</li>
+                <li>Em <B>ⓘ</B>, <B>Privacidade</B>, permita a execução com o iPhone bloqueado.</li>
+              </ol>
+              <p>Antes do iOS 27, a automação fica na aba <B>Automação</B> do app: toque em <B>+</B>, em <B>Carteira</B> ou <B>Transação</B>, e escolha <B>Executar Imediatamente</B>. No lugar de Transação, a variável se chama <B>Entrada do Atalho</B>.</p>
+              <p>O iPhone às vezes não avisa, ou avisa sem o valor. Também avisa quando o pagamento é recusado: nesse caso, descarte o gasto. Teste com uma compra pequena e, nas primeiras semanas, compare com a fatura.</p>
             </Passo>
 
             <Passo titulo="4. Gasto rápido por texto ou voz" ajuda="Para dinheiro vivo ou quando não há comprovante.">
               <ol className="list-decimal space-y-2 pl-5">
                 <li>Crie outro atalho com o nome <B>Gasto rápido</B> e adicione a ação <B>Solicitar Entrada</B>, do tipo Texto, com a pergunta “O que você gastou?”.</li>
-                <li>Adicione <B>Obter Conteúdo de URL</B>, igual aos outros, com os campos:
-                  <Campos linhas={[['chave', chave], ['texto', 'o resultado de Solicitar Entrada']]} />
+                <li>Adicione <B>Obter Conteúdo de URL</B> com o mesmo endereço, <B>POST</B> e o cabeçalho <B>chave</B>. Em <B>Pedir Corpo</B>, escolha <B>Formulário</B>, com um campo do tipo Texto:
+                  <Campos linhas={[['texto', 'o resultado de Solicitar Entrada']]} />
                 </li>
                 <li>Termine com <B>Mostrar Notificação</B> e o <B>Conteúdo do URL</B>.</li>
               </ol>
               <p>Dá para pôr o atalho na Tela de Início ou dizer “E aí Siri, Gasto rápido”. O hub entende frases como “mercado 82,50 dividido”, “tênis 300 em 3x” e “almoço 45 no Nubank ontem”.</p>
+            </Passo>
+
+            <Passo titulo="Já montou em outro iPhone?">
+              <p>Duplique o atalho, apague a chave na cópia e compartilhe a cópia. No outro iPhone, cole a chave criada com o login de quem vai usar. Com a chave antiga, os gastos cairiam na lista da pessoa errada.</p>
             </Passo>
           </div>
 
