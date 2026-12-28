@@ -64,7 +64,7 @@ export function Iphone() {
                 <li>Escolha <B>Transação</B>. Nas versões mais novas do iOS, ela se chama <B>Carteira</B>.</li>
                 <li>Deixe marcados os cartões que quer acompanhar, escolha <B>Executar Imediatamente</B> e avance.</li>
                 <li>Escolha <B>Nova Automação em Branco</B> e adicione a ação <B>Obter Conteúdo de URL</B>. Cole o endereço.</li>
-                <li>Toque em <B>Mostrar Mais</B>. Em Método, escolha <B>POST</B>. No corpo do pedido, escolha <B>Formulário</B>.</li>
+                <li>Toque em <B>Mostrar Mais</B>. Em Método, escolha <B>POST</B>. Em Pedir Corpo, escolha <B>Formulário</B>.</li>
                 <li>
                   Adicione quatro campos do tipo Texto. Nos três últimos, toque em <B>Entrada do Atalho</B> e depois nela de novo, para escolher a parte:
                   <Campos linhas={[['chave', chave], ['valor', 'Entrada do Atalho: Valor'], ['loja', 'Entrada do Atalho: Comerciante'], ['cartao', 'Entrada do Atalho: Cartão']]} />
@@ -77,10 +77,12 @@ export function Iphone() {
             <Passo titulo="3. Botão Compartilhar para prints e comprovantes" ajuda="Vale para o app do banco, prints, fotos de nota e PDF.">
               <ol className="list-decimal space-y-2 pl-5">
                 <li>Em <B>Atalhos</B>, toque em <B>+</B> e dê o nome <B>Lançar no WM•OS</B>.</li>
-                <li>Nos detalhes do atalho (ⓘ), ligue <B>Mostrar na Folha de Compartilhamento</B>. Nos tipos aceitos, deixe só <B>Imagens</B> e <B>PDFs</B>.</li>
-                <li>Adicione <B>Obter Conteúdo de URL</B> com o mesmo endereço, <B>POST</B> e <B>Formulário</B>. São dois campos: o primeiro do tipo Texto, o segundo do tipo Arquivo.
-                  <Campos linhas={[['chave', chave], ['arquivo', 'Entrada do Atalho']]} />
+                <li>Toque em <B>ⓘ</B> (se não aparecer, puxe para baixo o painel do Buscar) e ligue <B>Mostrar ao Compartilhar</B>. No iOS mais antigo, o nome é <B>Mostrar na Folha de Compartilhamento</B>. No bloco Receber, deixe só <B>Imagens</B> e <B>PDFs</B>.</li>
+                <li>Adicione <B>Obter Conteúdo de URL</B> com o mesmo endereço e escolha <B>POST</B>.</li>
+                <li>Em <B>Cabeçalhos</B>, adicione um com o nome <B>chave</B>:
+                  <Campos linhas={[['chave', chave]]} />
                 </li>
+                <li>Em <B>Pedir Corpo</B>, escolha <B>Arquivo</B>. Na linha que aparecer, escolha <B>Entrada do Atalho</B>.</li>
                 <li>Adicione <B>Mostrar Notificação</B> com o <B>Conteúdo do URL</B>.</li>
               </ol>
               <p>Para usar: Compartilhar, depois <B>Lançar no WM•OS</B>. Na primeira vez, o iPhone pergunta se o atalho pode enviar dados para o endereço do hub. Escolha <B>Permitir Sempre</B>.</p>
