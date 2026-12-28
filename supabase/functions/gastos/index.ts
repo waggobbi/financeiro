@@ -3,6 +3,7 @@
 //   valor, loja, cartao: aviso do Apple Pay
 //   arquivo: print, foto ou PDF, lido por IA
 //   texto: "mercado 82,50 dividido"
+//   O arquivo também pode ser o corpo inteiro do pedido, com a chave no cabeçalho "chave": é mais fácil de montar no iPhone.
 //   A resposta é um texto curto, que o atalho mostra como notificação.
 // Do site, com o login: o mesmo formulário sem a chave, {acao: "ler", id, caminho?} e {acao: "testar"}.
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -229,7 +230,12 @@ Deno.serve(async (req) => {
   try {
     if (Number(req.headers.get('content-length') ?? 0) > 5 * MAX) throw new Aviso('Os arquivos passam de 50 MB.', 413)
     const tipo = req.headers.get('content-type') ?? ''
-    const pares: [string, unknown][] = /multipart|urlencoded/.test(tipo) ? [...(await req.formData()).entries()] : Object.entries(((await req.json().catch(() => null)) ?? {}) as object)
+    const cabecalho = req.headers.get('chave')?.trim()
+    let pares: [string, unknown][]
+    if (/multipart|urlencoded/.test(tipo)) pares = [...(await req.formData()).entries()]
+    else if (cabecalho && !/json/.test(tipo)) pares = [['arquivo', new File([await req.arrayBuffer()], '')]]
+    else pares = Object.entries(((await req.json().catch(() => null)) ?? {}) as object)
+    if (cabecalho) campos.set('chave', cabecalho)
     for (const [k, v] of pares) {
       if (v instanceof File) {
         if (v.size > 0) arquivos.push(v)
