@@ -468,7 +468,7 @@
   "functions": {
     // confere sozinha quem chamou: o banco (segredo do Vault) ou alguém com login no hub
     "emails": { "verify_jwt": false },
-    // confere sozinha quem chamou: a chave de um atalho do iPhone ou alguém com login no hub
+    // confere sozinha quem chamou: a chave de um atalho do iPhone, a assinatura do Resend (conta por e-mail) ou alguém com login no hub
     "gastos": { "verify_jwt": false }
   },
 
