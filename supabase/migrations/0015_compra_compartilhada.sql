@@ -506,3 +506,24 @@ begin
     end if;
   end loop;
 end $$;
+
+-- ---------------------------------------------------------------- o que já foi lançado em cartão compartilhado
+
+-- A compra do dono no próprio cartão já é igual à de agora: falta o nome do cartão e a parte da outra pessoa.
+do $$
+declare r public.fin_lancamentos;
+begin
+  if to_regclass('public.nos_cartoes') is null then return; end if; -- a 0016 já passou
+  if exists (select 1 from public.nos_cartoes where ligado) then
+    raise exception 'Há cartão compartilhado já ligado pela outra pessoa: converta as compras dele antes.';
+  end if;
+  update public.nos_gastos g set cartao_nome = c.nome
+  from public.fin_lancamentos l join public.fin_contas c on c.id = l.conta_id
+  where l.nos_gasto_id = g.id and not l.nos_espelho and l.nos_de_quem is not null and g.cartao_id is not null and g.cartao_nome is null;
+  -- compra excluída, que ficou riscada: não tem mais lançamento
+  update public.nos_gastos g set cartao_nome = k.nome from public.nos_cartoes k where k.id = g.cartao_id and g.cartao_nome is null;
+  for r in select l.* from public.fin_lancamentos l join public.nos_gastos g on g.id = l.nos_gasto_id
+    where g.cartao_id is not null and not l.nos_espelho and l.nos_de_quem is not null loop
+    perform public.nos_cartao_copiar(r);
+  end loop;
+end $$;
