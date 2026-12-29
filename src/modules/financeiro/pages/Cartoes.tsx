@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { Erro } from '../../../components/Erro'
 import { Icone } from '../../../components/Icone'
 import { Modal } from '../../../components/Modal'
@@ -14,9 +14,11 @@ import { ComprasRecorrentes } from '../components/ComprasRecorrentes'
 import { Marcas } from '../components/Marcas'
 import { DividaCartao } from '../components/DividaCartao'
 import { FechamentoForm, PagarForm } from '../components/FaturaModais'
+import { contarImportacoes } from '../importar'
 import { aCobrar, cartaoConfigurado, dividaCom, ehCartao, faturaAberta, fechamentoDa, fechamentoNormal, semDataDeCompra, somaFatura, somaFalta, recorrente as ehRecorrente, statusFatura, valorCheio, vencimentoDa, type Cartao, type StatusFatura } from '../faturas'
 import { AvisoSoma, CompartilharCartao, CompraDoOutro, LigarCartao } from '../../nos/components/CartaoNos'
 import { carregarCartoesNos, type CartaoDosDois, type NosDoCartao } from '../../nos/nos'
+import { ehGrupo, juntarRepetidas } from '../repetidas'
 import type { Assinatura, Categoria, Conta, FechamentoAlterado, Lancamento, PagamentoCartao } from '../types'
 
 const CARTAO_NOVO: Partial<Conta> = { tipo: 'cartao_credito', cor: '#7c3aed', ativo: true }
@@ -28,8 +30,8 @@ export function Cartoes() {
   const [sp, setSp] = useSearchParams()
   const cad = useCadastros()
   const dados = useCarregar(async () => {
-    const [compras, alterados, parcelamentos, pagamentos, assinaturas, nos] = await Promise.all([listarComprasCartao(), listarFechamentos(), listarParcelamentos(), listarPagamentos(), listarAssinaturas(), carregarCartoesNos()])
-    return { compras, alterados, pagamentos, assinaturas, nos, totalParcelas: Object.fromEntries(parcelamentos.map((p) => [p.id, p.num_parcelas])) }
+    const [compras, alterados, parcelamentos, pagamentos, assinaturas, nos, importacoes] = await Promise.all([listarComprasCartao(), listarFechamentos(), listarParcelamentos(), listarPagamentos(), listarAssinaturas(), carregarCartoesNos(), contarImportacoes()])
+    return { importacoes, compras, alterados, pagamentos, assinaturas, nos, totalParcelas: Object.fromEntries(parcelamentos.map((p) => [p.id, p.num_parcelas])) }
   }, [])
   const [editando, setEditando] = useState<Partial<Conta> | null>(null)
   const [compartilhando, setCompartilhando] = useState<Conta | null>(null)
@@ -39,7 +41,7 @@ export function Cartoes() {
   if (cad.erro || dados.erro) return <Corpo><Erro msg={cad.erro ?? dados.erro} /></Corpo>
   if (!cad.dados || !dados.dados) return <Carregando />
 
-  const { compras, alterados, pagamentos, assinaturas, nos, totalParcelas } = dados.dados
+  const { importacoes, compras, alterados, pagamentos, assinaturas, nos, totalParcelas } = dados.dados
   const cartoes = cad.dados.contas.filter(ehCartao).sort((a, b) => Number(b.ativo) - Number(a.ativo))
   const cartao = cartoes.find((c) => c.id === sp.get('cartao')) ?? cartoes[0]
   const h = hoje()
@@ -69,7 +71,10 @@ export function Cartoes() {
 
   return (
     <>
-      <Topo titulo="Cartões" acoes={<button className="btn-topo" onClick={() => setEditando(CARTAO_NOVO)}>Adicionar cartão</button>}>
+      <Topo titulo="Cartões" acoes={<>
+        <button className="btn-topo" onClick={() => setEditando(CARTAO_NOVO)}>Adicionar cartão</button>
+        <Link className="btn-topo" to={cartao ? `/financeiro/importar?cartao=${cartao.id}` : '/financeiro/importar'}>Importar fatura</Link>
+      </>}>
         {meus.length > 0 && (
           <>
             <Numero rotulo="Faturas abertas" valor={moeda(abertas)} />
@@ -86,8 +91,14 @@ export function Cartoes() {
             <button className="btn-escuro" onClick={() => setLigando(c)}>Ligar cartão</button>
           </div>
         ))}
+        {importacoes > 0 && (
+          <div className="mb-6 flex flex-wrap items-center gap-3 rounded bg-manga p-4">
+            <p className="min-w-0 flex-1 basis-60">{importacoes === 1 ? 'Há 1 fatura importada' : `Há ${importacoes} faturas importadas`} para conferir e lançar.</p>
+            <Link className="btn-escuro" to="/financeiro/importar">Conferir</Link>
+          </div>
+        )}
         {!cartao ? (
-          <div className="vazio">Nenhum cartão cadastrado. Adicione o primeiro com o dia do fechamento e o do vencimento.</div>
+          <div className="vazio">Nenhum cartão cadastrado. Adicione o primeiro com o dia do fechamento e o do vencimento, ou importe uma fatura: o hub preenche os dados do cartão.</div>
         ) : (
           <>
             <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
@@ -280,12 +291,16 @@ function Fatura({
   const [proximasTambem, setProximasTambem] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [conferindo, setConferindo] = useState(false)
+  // grupos de compras repetidas que estão abertos
+  const [abertos, setAbertos] = useState<string[]>([])
   // marcações feitas agora, para a tela responder antes de o banco confirmar
   const [marcadas, setMarcadas] = useState<Record<string, boolean>>({})
   const h = hoje()
   const itens = daFatura(compras, cartao.id, mes).map((l) => (l.id in marcadas ? { ...l, conferido: marcadas[l.id] } : l))
   const terceiro = cartao.de_terceiro
   const doOutro = nos != null && terceiro
+  const linhas = juntarRepetidas(itens, (l) => l.tipo === 'saida' && l.parcela_num == null && !ehRecorrente(l))
+    .flatMap((x) => (ehGrupo(x) && abertos.includes(x.chave) ? [x, ...x.itens] : [x]))
   const emAberto = itens.filter((l) => !l.data_pagamento)
   const total = somaFatura(itens, !terceiro)
   const falta = somaFatura(emAberto, !terceiro)
@@ -410,11 +425,26 @@ function Fatura({
             <div className="vazio">Nenhuma compra nesta fatura.</div>
           ) : (
             <div className="divide-y divide-claro border-y border-claro">
-              {itens.map((l) => {
+              {linhas.map((l) => {
+                if (ehGrupo(l)) {
+                  const aberto = abertos.includes(l.chave)
+                  const feitas = l.itens.filter((i) => i.conferido).length
+                  return (
+                    <button key={l.chave} aria-expanded={aberto} onClick={() => setAbertos(aberto ? abertos.filter((c) => c !== l.chave) : [...abertos, l.chave])} className="flex min-h-15 w-full cursor-pointer items-center gap-3 py-2 text-left hover:bg-nevoa">
+                      <span className={`flex w-11 shrink-0 justify-center transition ${aberto ? 'rotate-180' : ''}`}><Icone nome="abrir" /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[17px] font-semibold">{l.nome}</span>
+                        <span className="text-sm text-suave">{l.itens.length} compras{(conferindo || feitas > 0) && `, ${feitas === l.itens.length ? 'conferidas' : `${feitas} conferidas`}`}</span>
+                      </span>
+                      <span className="mr-11 whitespace-nowrap pr-2 text-[17px] font-bold tabular-nums sm:pr-3">{moeda(somaFatura(l.itens, conferindo || !terceiro))}</span>
+                    </button>
+                  )
+                }
+                const noGrupo = linhas.some((x) => ehGrupo(x) && x.itens.includes(l))
                 const cat = l.categoria_id ? catMap[l.categoria_id] : null
                 const parcelada = l.parcela_num != null
                 return (
-                  <div key={l.id} className={`flex items-center gap-2 py-2 sm:gap-3 ${conferindo && l.conferido ? 'bg-nevoa' : ''}`}>
+                  <div key={l.id} className={`flex items-center gap-2 py-2 sm:gap-3 ${noGrupo ? 'border-l-4 border-l-ceu pl-2 sm:pl-3' : ''} ${conferindo && l.conferido ? 'bg-nevoa' : ''}`}>
                     {conferindo && (
                       <button
                         role="checkbox"

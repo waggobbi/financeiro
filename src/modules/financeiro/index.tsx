@@ -8,6 +8,7 @@ import { Conferir } from './pages/Conferir'
 import { Contas } from './pages/Contas'
 import { Emails } from './pages/Emails'
 import { Etiquetas } from './pages/Etiquetas'
+import { Importar } from './pages/Importar'
 import { Iphone } from './pages/Iphone'
 import { Lancamentos } from './pages/Lancamentos'
 import { Parcelamentos } from './pages/Parcelamentos'
@@ -37,6 +38,7 @@ export const financeiro: HubModule = {
     { path: 'financeiro/iphone', element: <Iphone /> },
     { path: 'financeiro/lancamentos', element: <Lancamentos /> },
     { path: 'financeiro/cartoes', element: <Cartoes /> },
+    { path: 'financeiro/importar', element: <Importar /> },
     { path: 'financeiro/cofrinho', element: <Cofrinhos /> },
     { path: 'financeiro/a-pagar', element: <APagar /> },
     { path: 'financeiro/parcelamentos', element: <Parcelamentos /> },

@@ -67,6 +67,8 @@ da.linhas.fin_atalhos = ok(await ana.c.from('fin_atalhos').select().single(), 'f
 const recebido = (quem, resto) => chefe.from('fin_recebidos').insert({ user_id: quem.id, origem: 'apple_pay', descricao: 'Presente', valor: 10, data: '2026-01-10', ...resto }).select().single()
 da.linhas.fin_recebidos = ok(await recebido(ana, { cartao: 'Cartão da Ana', conta_id: da.conta.id }), 'fin_recebidos')
 da.linhas.fin_cartoes_vistos = ok(await chefe.from('fin_cartoes_vistos').insert({ user_id: ana.id, nome: 'cartão', conta_id: da.conta.id }).select().single(), 'fin_cartoes_vistos')
+const importacao = (quem, resto) => chefe.from('fin_importacoes').insert({ user_id: quem.id, estado: 'pronta', arquivo_nome: 'fatura.pdf', ...resto }).select().single()
+da.linhas.fin_importacoes = ok(await importacao(ana, { conta_id: da.cartao.id, itens: [{ descricao: 'Presente' }] }), 'fin_importacoes')
 
 // 1. toda tabela e view publicada pela API: a Bia só vê o que é dela, e quem não entrou não vê nada
 const api = await (await fetch(`${URL_API}/rest/v1/`, { headers: { apikey: env.SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SERVICE_ROLE_KEY}` } })).json()
@@ -146,6 +148,19 @@ ok(await bia.c.rpc('fin_recebido_lancado', { p_id: daBia.id, p_lancamento: db.la
 conferir(ok(await bia.c.from('fin_cartoes_vistos').select('*'), 'vistos').length === 0, 'a Bia ligou um cartão à conta da Ana')
 for (const [f, args] of [['fin_atalho_dono', { p_chave: chaveAna }], ['hub_ia_chave', {}], ['hub_ia_reservar', { p_user: bia.id }]])
   await nega(`função ${f} liberada`, bia.c.rpc(f, args))
+// faturas importadas
+const daFatura = ok(await importacao(bia, {}), 'fatura da Bia')
+const compraLida = { tipo: 'saida', descricao: 'Livro', valor: 30, data: '2026-01-05', forma: 'avista' }
+const importar = (id, conta, item = {}) => bia.c.rpc('fin_importar_fatura', { p_id: id, p_conta: conta, p_fatura: '2026-02-01', p_itens: [compraLida, { ...compraLida, ...item }] })
+await nega('fatura da Bia no cartão da Ana', bia.c.from('fin_importacoes').update({ conta_id: da.cartao.id }).eq('id', daFatura.id))
+await nega('a Bia lançou no cartão da Ana', importar(daFatura.id, da.cartao.id))
+await nega('a Bia lançou a fatura da Ana', importar(da.linhas.fin_importacoes.id, db.cartao.id))
+await nega('a Bia lançou com a categoria da Ana', importar(daFatura.id, db.cartao.id, { categoria_id: da.categoria.id }))
+const livros = async () => ok(await bia.c.from('fin_lancamentos').select('id, parcela_num, fatura').eq('descricao', 'Livro').order('fatura'), 'livros')
+conferir((await livros()).length === 0, 'importação que falhou deixou compra pela metade')
+ok(await importar(daFatura.id, db.cartao.id, { forma: 'parcelado', parcela: 3, parcelas: 5 }), 'importar')
+await nega('a mesma fatura foi lançada duas vezes', importar(daFatura.id, db.cartao.id))
+conferir(JSON.stringify((await livros()).filter((l) => l.parcela_num).map((l) => [l.parcela_num, l.fatura])) === '[[3,"2026-02-01"],[4,"2026-03-01"],[5,"2026-04-01"]]', 'as parcelas importadas não foram para as faturas certas')
 // arquivos
 const pasta = bia.c.storage.from('comprovantes')
 await nega('baixar o comprovante da Ana', pasta.download(caminho))

@@ -103,6 +103,15 @@ A função `gastos` recebe o aviso do Apple Pay, um comprovante ou um texto e gr
 **Para conferir**. Nada vira lançamento sozinho: a pessoa confirma, e a tela avisa quando o gasto parece repetido.
 O texto da imagem é tratado como dado, nunca como instrução para a IA.
 
+### Importar fatura
+Em **Cartões → Importar fatura**, a pessoa manda o PDF do banco ou prints. A mesma função `gastos` lê com a IA e grava a lista em
+`fin_importacoes` (`0017`); o arquivo não é guardado. PDF com senha é aberto no navegador e vai como imagem, então a senha não sai
+do aparelho. A pessoa corrige a lista, e `fin_importar_fatura` lança tudo ou nada. O que já está no cartão vem desmarcado.
+Se a função mudar, publique de novo com `functions deploy gastos`: o merge publica só o site.
+
+Compras à vista de mesmo nome (várias corridas, por exemplo) aparecem em uma linha com o total, que abre para mostrar cada uma.
+É só visual (`repetidas.ts`): no banco, cada compra continua separada.
+
 ## Como adicionar um módulo
 1. Crie `src/modules/<nome>/index.tsx` exportando um `HubModule` (nome, páginas, bloco da página Início e rotas).
 2. Registre em `src/modules/registry.ts`.
