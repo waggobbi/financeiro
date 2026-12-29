@@ -44,7 +44,7 @@ export function ItemRecebido({ r, parecido, contas, categorias, grupo, fazer, on
     agir(async () => {
       const id = await lancar({
         tipo: r.tipo, descricao: r.descricao!, valor: r.valor!, data: r.data, pagoEm: r.data, conta, categoria_id: catId || null, observacao: r.observacao, etiquetas: [],
-        repetir: r.parcelas ? 'parcelado' : 'nao', vezes: r.parcelas ?? 1, ...(r.tipo === 'entrada' ? { dosDois: null, dividida: false } : divisaoDe(conta!, grupo, dividido)),
+        repetir: r.parcelas ? 'parcelado' : 'nao', vezes: r.parcelas ?? 1, ...(r.tipo === 'entrada' ? { dosDois: null, dividida: false } : divisaoDe(conta!, dividido)),
       })
       await concluir(r, id, contaId || null).catch((e: Error) => {
         throw new Error(`O gasto foi lançado, mas continuou nesta lista. Descarte-o para não lançar de novo. ${e.message}`)
@@ -132,7 +132,7 @@ export function ItemRecebido({ r, parecido, contas, categorias, grupo, fazer, on
         <button type="button" className="btn-danger ml-auto w-11 px-0" disabled={ocupado} aria-label={`Descartar ${nome}`} title="Descartar" onClick={() => confirm(`Descartar "${nome}"? ${r.caminho ? 'O comprovante também será apagado.' : ''}`) && agir(async () => (await descartar(r), null))}><Icone nome="lixeira" /></button>
       </div>
       {completo && !lendo && !conta && <p className="mt-2 text-sm text-suave">Escolha a conta para lançar com um toque.</p>}
-      {completo && !lendo && r.dividir && conta && !dividir && <p className="mt-2 text-sm text-suave">Para dividir, compartilhe este cartão na tela Cartões ou escolha outra conta.</p>}
+      {completo && !lendo && r.dividir && conta && !dividir && <p className="mt-2 text-sm text-suave">Para dividir, ligue antes a sua conta à da outra pessoa na tela Nós.</p>}
     </li>
   )
 }

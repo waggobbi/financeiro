@@ -58,13 +58,12 @@ export function LancamentoForm({
   const noCartao = conta != null && ehCartao(conta)
   // no cartão, "todo mês" é uma compra recorrente, sem número de meses
   const assinatura = noCartao && repetir === 'recorrente'
-  const podeCompartilhar = grupo != null && tipo === 'saida' && !inicial?.parcelamento_id && (noCartao ? conta.nos_cartao_id != null : repetir === 'nao')
-  // no cartão do outro, tudo o que lanço é visto por ele, que paga a fatura
-  const noDoOutro = podeCompartilhar && noCartao && conta.de_terceiro
-  const dosDois = podeCompartilhar && (compartilhado || noDoOutro)
+  const podeCompartilhar = grupo != null && tipo === 'saida' && !inicial?.parcelamento_id && (noCartao ? !conta.de_terceiro : repetir === 'nao')
+  const dosDois = podeCompartilhar && compartilhado
+  const deQuem = noCartao && quem === 'eu' ? 'metade' : quem
   const cats = categorias.filter((c) => c.tipo === tipo)
   const v = parseValor(valor)
-  const dividida = divididaMarcada && noCartao && conta.de_terceiro && !dosDois
+  const dividida = divididaMarcada && noCartao && conta.de_terceiro
   const parcelas = Math.max(1, Math.min(360, Number(n) || 1))
 
   async function enviar(e: FormEvent) {
@@ -97,7 +96,7 @@ export function LancamentoForm({
           observacao: obs || null,
         })
       } else {
-        id = await lancar({ ...comum, conta, valor: v, data: venc, pagoEm: pago ? dataPag : null, observacao: obs || null, repetir, vezes: parcelas, dosDois: dosDois ? quem : null, dividida })
+        id = await lancar({ ...comum, conta, valor: v, data: venc, pagoEm: pago ? dataPag : null, observacao: obs || null, repetir, vezes: parcelas, dosDois: dosDois ? deQuem : null, dividida })
         if (inicial) await (id ? trocarLancamento(inicial.id, id) : excluirLancamento(inicial.id))
       }
       if (id) await comp.enviar(id)
@@ -185,7 +184,7 @@ export function LancamentoForm({
         </label>
       </div>
 
-      {noCartao && conta.de_terceiro && !dosDois && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
+      {noCartao && conta.de_terceiro && <Divisao dividida={dividida} onMudar={setDividida} valor={v} />}
       {noCartao && <p className="text-sm text-suave">Entra na fatura do cartão conforme a data da compra.</p>}
       {!noCartao && (editando || repetir === 'nao') && (
         <div className="flex flex-wrap items-center gap-3">
@@ -199,16 +198,14 @@ export function LancamentoForm({
 
       {podeCompartilhar && (
         <div className="space-y-3 rounded bg-nevoa p-3">
-          {!noDoOutro && (
-            <label className="flex min-h-11 items-center gap-2">
-              <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={compartilhado} onChange={(e) => setCompartilhado(e.target.checked)} />
-              Compartilhado com {grupo.outro.nome}
-            </label>
-          )}
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={compartilhado} onChange={(e) => setCompartilhado(e.target.checked)} />
+            Compartilhado com {grupo.outro.nome}
+          </label>
           {dosDois && (
             <>
-              <CampoDeQuem grupo={grupo} valor={quem} onMudar={setQuem} total={v} euPago={!noDoOutro} noCartao={noCartao} />
-              <p className="text-sm text-suave">{grupo.outro.nome} vê a descrição, a data e o valor. Conta, categoria, observação, etiquetas e comprovantes continuam só seus.</p>
+              <CampoDeQuem grupo={grupo} valor={deQuem} onMudar={setQuem} total={v} semEu={noCartao} />
+              <p className="text-sm text-suave">{grupo.outro.nome} vê {noCartao ? 'a descrição, a data, o valor e o nome do cartão. Categoria' : 'a descrição, a data e o valor. Conta, categoria'}, observação, etiquetas e comprovantes continuam só seus.</p>
             </>
           )}
         </div>
@@ -218,7 +215,7 @@ export function LancamentoForm({
         <textarea className="input" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} />
       </label>
       <CampoEtiquetas valor={etiquetas} onMudar={setEtiquetas} />
-      {!(dosDois && !noCartao && quem === 'outro') && <CampoComprovantes c={comp} />}
+      {!(dosDois && !noCartao && deQuem === 'outro') && <CampoComprovantes c={comp} />}
       {editando && inicial?.parcelamento_id && (
         <p className="text-sm text-suave">Esta é a parcela {inicial.parcela_num}. A alteração vale só para ela.</p>
       )}

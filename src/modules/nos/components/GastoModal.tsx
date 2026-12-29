@@ -17,7 +17,7 @@ export function GastoModal({ onFechar, ...p }: Props & { onFechar: () => void })
   const { gasto, grupo } = p
   const meu = useCarregar(() => meuLado(gasto.id), [gasto.id])
   const [corrigir, setCorrigir] = useState(false)
-  const previsto = !gasto.data_pagamento
+  const previsto = !gasto.data_pagamento && !gasto.cartao_nome
   const sou = gasto.lancado_por === grupo.eu.id
   return (
     <Modal titulo={gasto.descricao} onClose={onFechar}>
@@ -141,9 +141,12 @@ function DoOutro({ meu, ...p }: Props & { meu: Awaited<ReturnType<typeof meuLado
     <div className="space-y-5">
       <dl className="grid grid-cols-[1fr_auto] gap-y-1">
         <dt>Pago por</dt><dd className="text-right font-bold">{grupo.outro.nome}</dd>
-        <dt>Data</dt><dd className="text-right font-bold tabular-nums">{dataBR(gasto.data_pagamento)}</dd>
+        {gasto.cartao_nome && <><dt>Cartão</dt><dd className="text-right font-bold break-words">{gasto.cartao_nome}</dd></>}
+        <dt>Data</dt><dd className="text-right font-bold tabular-nums">{dataBR(gasto.cartao_nome ? gasto.data_compra : gasto.data_pagamento)}</dd>
+        {gasto.parcela_num && <><dt>Parcela</dt><dd className="text-right font-bold tabular-nums">{gasto.parcela_num} de {gasto.num_parcelas}</dd></>}
         <dt>Valor cheio</dt><dd className="text-right font-bold tabular-nums">{moeda(gasto.valor)}</dd>
         <dt>Sua parte</dt><dd className="text-right font-bold tabular-nums">{moeda(parte(gasto, grupo.eu.id))}</dd>
+        {gasto.cartao_nome && gasto.entra_em! > hoje() && <><dt>Entra na soma em</dt><dd className="text-right font-bold tabular-nums">{dataBR(gasto.entra_em)}</dd></>}
       </dl>
       {gasto.valor_anterior != null && <p className="rounded bg-manga p-3">O valor foi corrigido. Antes era {moeda(gasto.valor_anterior)}.</p>}
       <PedirCorrecao {...p} />

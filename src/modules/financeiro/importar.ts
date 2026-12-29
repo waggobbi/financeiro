@@ -131,8 +131,7 @@ export function jaLancadas(itens: ItemFatura[], lancadas: Lancamento[], mes: str
 export function podeMarcar(c: Conta | undefined, grupo: Grupo | null): 'terceiro' | 'nos' | null {
   if (!c) return null
   if (c.de_terceiro) return 'terceiro'
-  // sem a ligação, o banco apagaria a marca sem avisar
-  return grupo && c.nos_cartao_id ? 'nos' : null
+  return grupo ? 'nos' : null
 }
 
 /** Lança as compras escolhidas, todas ou nenhuma, e tira a importação da lista. */
