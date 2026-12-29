@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Avatar } from '../../../components/Avatar'
 import { Erro } from '../../../components/Erro'
 import { Icone } from '../../../components/Icone'
@@ -11,6 +11,7 @@ import { dataBR, hoje, mesAtual, moeda, nomeMes } from '../../../lib/format'
 import { useCadastros, useCarregar } from '../../financeiro/api'
 import { AcertoForm, ConfirmarForm, TabelaConta } from '../components/AcertoForm'
 import { AceitarPassagem } from '../components/Passagem'
+import { ContaCasaForm } from '../components/ContaCasaForm'
 import { GastoModal } from '../components/GastoModal'
 import { aindaVem, apagarAcerto, carregarNos, contaDoMes, parte, pedirCorrecao, quando, saldoAgora, type Acerto, type Gasto, type Passagem } from '../nos'
 
@@ -22,13 +23,13 @@ export function Nos() {
   const navigate = useNavigate()
   const cad = useCadastros()
   const nos = useCarregar(carregarNos, [])
-  const [tela, setTela] = useState<'fechar' | Acerto | null>(null)
+  const [tela, setTela] = useState<'fechar' | 'conta' | Acerto | null>(null)
   const [passagem, setPassagem] = useState<Passagem | null>(null)
   const [erro, setErro] = useState<string | null>(null)
 
   if (cad.erro || nos.erro) return <Corpo><Erro msg={cad.erro ?? nos.erro} /></Corpo>
   if (!cad.dados || !nos.dados) return <Carregando />
-  const { grupo, gastos, acertos, passagens } = nos.dados
+  const { grupo, gastos, acertos, contas: casa, passagens } = nos.dados
   if (!grupo)
     return (
       <>
@@ -115,26 +116,29 @@ export function Nos() {
             <button className="btn-primary mt-4" onClick={() => setTela('fechar')}>Fechar o mês</button>
           </section>
           <div className="space-y-9">
-            {previstos.length > 0 && (
-              <section>
-                <h2 className="titulo mb-3">A pagar</h2>
-                <div className="divide-y divide-claro border-y border-claro">
-                  {previstos.map((g) => (
-                    <div key={g.id} className="flex items-center gap-3 py-2">
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[17px] font-semibold">{g.descricao}</span>
-                        <span className="text-sm text-suave">
-                          <span className={g.data_vencimento < h ? 'font-bold text-alerta' : ''}>{g.data_vencimento < h ? 'Venceu' : 'Vence'} {diaMes(g.data_vencimento)}</span>
-                          , {g.pago_por === eu.id ? 'você costuma pagar' : `${outro.nome} costuma pagar`}
-                        </span>
+            <section>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="titulo">Contas a pagar</h2>
+                <button className="btn-ghost" onClick={() => setTela('conta')}><Icone nome="mais" />Conta que se repete</button>
+              </div>
+              {previstos.length === 0 && <div className="vazio">{casa.length === 0 ? 'Cadastre seguro, IPTU, internet: a conta aparece aqui quando for vencer.' : `Nada a pagar em ${nome}.`}</div>}
+              <div className="divide-y divide-claro border-y border-claro empty:hidden">
+                {previstos.map((g) => (
+                  <div key={g.id} className="flex items-center gap-3 py-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[17px] font-semibold">{g.descricao}</span>
+                      <span className="text-sm text-suave">
+                        <span className={g.data_vencimento < h ? 'font-bold text-alerta' : ''}>{g.data_vencimento < h ? 'Venceu' : 'Vence'} {diaMes(g.data_vencimento)}</span>
+                        , {g.pago_por === eu.id ? 'você costuma pagar' : `${outro.nome} costuma pagar`}{g.parcela_num && `, parcela ${g.parcela_num} de ${g.num_parcelas}`}
                       </span>
-                      <span className="text-[17px] font-bold tabular-nums whitespace-nowrap">{moeda(g.valor)}</span>
-                      <button className="btn-escuro px-3.5" aria-label={`Pagar ${g.descricao}`} onClick={() => abrir(g.id)}>Pagar</button>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
+                    </span>
+                    <span className="text-[17px] font-bold tabular-nums whitespace-nowrap">{moeda(g.valor)}</span>
+                    <button className="btn-escuro px-3.5" aria-label={`Pagar ${g.descricao}`} onClick={() => abrir(g.id)}>Pagar</button>
+                  </div>
+                ))}
+              </div>
+              {casa.length > 0 && <Link className="mt-3 inline-flex min-h-11 items-center font-semibold text-cobalto underline" to="/nos/contas">Ver {casa.length === 1 ? 'a conta cadastrada' : `as ${casa.length} contas cadastradas`}</Link>}
+            </section>
             {doCartao.length > 0 && (
               <section>
                 <h2 className="titulo mb-3">Nos cartões</h2>
@@ -202,7 +206,12 @@ export function Nos() {
           <AcertoForm grupo={grupo} saldo={saldo} contas={contas} onPronto={pronto} />
         </Modal>
       )}
-      {tela && tela !== 'fechar' && (
+      {tela === 'conta' && (
+        <Modal titulo="Conta que se repete" onClose={() => setTela(null)}>
+          <ContaCasaForm grupo={grupo} onPronto={pronto} />
+        </Modal>
+      )}
+      {tela && typeof tela !== 'string' && (
         <Modal titulo="Confirmar pagamento" onClose={() => setTela(null)}>
           <ConfirmarForm acerto={tela} grupo={grupo} contas={contas} onPronto={pronto} />
         </Modal>
