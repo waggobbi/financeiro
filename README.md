@@ -93,6 +93,9 @@ transferência com o que adiantou. Rode `npm run teste:privacidade` depois de me
 
 Foto de cada pessoa (`0013`): fica em `hub_membros`, reduzida pelo site, e só o grupo vê. Nunca ponha fotos em `public/`.
 
+Contas da casa (`0019`): `nos_contas_casa` guarda a conta que se repete, todo mês, todo ano (`intervalo` = 12) ou em `parcelas`, e
+`nos_gerar` cria um gasto previsto por vencimento, até 12 meses à frente. Só entra na soma quando alguém marca como paga.
+
 Compra compartilhada (`0015`, que substitui o cartão compartilhado da `0012`): cada um lança nos próprios cartões e marca a
 compra em `nos_de_quem` (`metade`, `outro` ou vazio, que é privado). Gatilhos do banco mantêm a linha em `nos_gastos` e a
 parte da outra pessoa no financeiro dela (`nos_espelho`, sem conta nem fatura). Na fatura o valor cheio é `valor_compra`, e
