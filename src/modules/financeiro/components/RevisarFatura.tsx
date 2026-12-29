@@ -48,7 +48,9 @@ export function RevisarFatura({ imp, contas, categorias, alterados, grupo, onCon
   const perto = useCarregar(async () => (contaId ? lancadasPerto(contaId, mes) : []), [contaId, mes])
   const repetidas = jaLancadas(itens, perto.dados ?? [], mes)
   const marcas = podeMarcar(conta, grupo)
-  const opcoesMarca: [string, string][] = [['', 'Só minha'], ['metade', marcas === 'terceiro' ? 'Dividida' : 'Metade de cada um'], ...(marcas === 'nos' ? [['outro', `Só de ${grupo!.outro.nome}`] as [string, string]] : [])]
+  const opcoesMarca: [string, string][] = marcas === 'terceiro'
+    ? [['', 'Só minha'], ['metade', 'Dividida']]
+    : [['', 'Não compartilhar'], ['metade', 'Meio a meio'], ['outro', `Só de ${grupo?.outro.nome}`]]
 
   const entra = (i: ItemFatura) => i.entra ?? !repetidas.has(i.id)
   const escolhidas = itens.filter(entra)
@@ -107,10 +109,10 @@ export function RevisarFatura({ imp, contas, categorias, alterados, grupo, onCon
         </label>
         {marcas && (
           <label className="block sm:col-span-2">
-            <span className="label">De quem são as compras</span>
+            <span className="label">{marcas === 'nos' ? `Compartilhar com ${grupo!.outro.nome}` : 'De quem são as compras'}</span>
             <select className="input" value="igual" onChange={(e) => mudar(itens.map((i) => ({ ...i, marca: (e.target.value || null) as Marca })))}>
               <option value="igual" disabled>Marcar todas de uma vez</option>
-              {opcoesMarca.map(([v, l]) => <option key={v} value={v}>Todas: {l.toLowerCase()}</option>)}
+              {opcoesMarca.map(([v, l]) => <option key={v} value={v}>Todas: {l[0].toLowerCase() + l.slice(1)}</option>)}
             </select>
           </label>
         )}
@@ -148,7 +150,7 @@ export function RevisarFatura({ imp, contas, categorias, alterados, grupo, onCon
                   </span>
                   <span className={`whitespace-nowrap text-[17px] font-bold tabular-nums ${dentro.length > 0 ? '' : 'text-suave'}`}>{moeda(soma(dentro.length > 0 ? dentro : i.itens))}</span>
                 </button>
-                {dentro.length > 0 && <Escolhas itens={i.itens} nome={i.nome} categorias={categorias} opcoesMarca={marcas && opcoesMarca} onMudar={(m) => mudarVarios(i.itens, m)} />}
+                {dentro.length > 0 && <Escolhas itens={i.itens} nome={i.nome} categorias={categorias} marcas={marcas} opcoesMarca={opcoesMarca} onMudar={(m) => mudarVarios(i.itens, m)} />}
               </li>
             )
           }
@@ -173,7 +175,7 @@ export function RevisarFatura({ imp, contas, categorias, alterados, grupo, onCon
                 </span>
                 <span className={`whitespace-nowrap text-[17px] font-bold tabular-nums ${sim ? (i.tipo === 'entrada' ? 'text-cobalto' : '') : 'text-suave'}`}>{i.tipo === 'entrada' && '− '}{moeda(i.valor)}</span>
               </button>
-              {sim && <Escolhas itens={[i]} nome={i.descricao} categorias={categorias} opcoesMarca={marcas && opcoesMarca} onMudar={(m) => mudarVarios([i], m)} />}
+              {sim && <Escolhas itens={[i]} nome={i.descricao} categorias={categorias} marcas={marcas} opcoesMarca={opcoesMarca} onMudar={(m) => mudarVarios([i], m)} />}
             </li>
           )
         })}
@@ -196,6 +198,8 @@ export function RevisarFatura({ imp, contas, categorias, alterados, grupo, onCon
           <ItemFaturaForm
             inicial={editando}
             categorias={categorias}
+            marcas={marcas}
+            grupo={grupo}
             onSalvar={(n) => (mudar(itens.some((i) => i.id === n.id) ? itens.map((i) => (i.id === n.id ? n : i)) : [...itens, n]), setEditando(null))}
             onTirar={itens.some((i) => i.id === editando.id) ? () => (mudar(itens.filter((i) => i.id !== editando.id)), setEditando(null)) : undefined}
           />
@@ -226,18 +230,20 @@ function Marcar({ sim, nome, onMudar }: { sim: boolean | 'mixed'; nome: string; 
 }
 
 /** Categoria e de quem é, para uma compra ou para o grupo inteiro. */
-function Escolhas({ itens, nome, categorias, opcoesMarca, onMudar }: { itens: ItemFatura[]; nome: string; categorias: Categoria[]; opcoesMarca: [string, string][] | null; onMudar: (m: Partial<ItemFatura>) => void }) {
+function Escolhas({ itens, nome, categorias, marcas, opcoesMarca, onMudar }: { itens: ItemFatura[]; nome: string; categorias: Categoria[]; marcas: ReturnType<typeof podeMarcar>; opcoesMarca: [string, string][]; onMudar: (m: Partial<ItemFatura>) => void }) {
   const comum = (f: (i: ItemFatura) => string) => (itens.every((i) => f(i) === f(itens[0])) ? f(itens[0]) : 'varias')
   const [cat, marca] = [comum((i) => i.categoria_id ?? ''), comum((i) => i.marca ?? '')]
   return (
-    <div className={`flex w-full gap-2 pl-13 sm:shrink-0 sm:pl-0 ${opcoesMarca ? 'sm:w-90' : 'sm:w-44'}`}>
+    <div className={`flex w-full gap-2 pl-13 sm:shrink-0 sm:pl-0 ${marcas ? 'sm:w-90' : 'sm:w-44'}`}>
       <select className="input min-w-0 flex-1" aria-label={`Categoria de ${nome}`} value={cat} onChange={(e) => onMudar({ categoria_id: e.target.value || null })}>
         {cat === 'varias' && <option value="varias" disabled>Várias</option>}
         <option value="">Sem categoria</option>
         {categorias.filter((c) => c.tipo === 'saida').map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
       </select>
-      {opcoesMarca && (
-        <select className="input min-w-0 flex-1" aria-label={`De quem é ${nome}`} value={marca} onChange={(e) => onMudar({ marca: (e.target.value || null) as Marca })}>
+      {marcas === 'nos' && marca === '' ? (
+        <button type="button" className="btn-ghost min-w-0 flex-1 px-2" aria-label={`Compartilhar ${nome}`} onClick={() => onMudar({ marca: 'metade' })}>Compartilhar</button>
+      ) : marcas && (
+        <select className={`input min-w-0 flex-1 ${marcas === 'nos' ? 'bg-rosa font-semibold' : ''}`} aria-label={`De quem é ${nome}`} value={marca} onChange={(e) => onMudar({ marca: (e.target.value || null) as Marca })}>
           {marca === 'varias' && <option value="varias" disabled>Varia</option>}
           {opcoesMarca.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>

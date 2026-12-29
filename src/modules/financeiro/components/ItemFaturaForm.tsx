@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { Erro } from '../../../components/Erro'
 import { moeda, parseValor } from '../../../lib/format'
-import { Opcoes } from '../../nos/components/Campos'
-import { problemaDe, type Forma, type ItemFatura } from '../importar'
+import type { Grupo } from '../../../lib/grupo'
+import { CampoCompartilhar, Opcoes } from '../../nos/components/Campos'
+import { problemaDe, type Forma, type ItemFatura, type Marca } from '../importar'
 import type { Categoria } from '../types'
+import { Divisao } from './Divisao'
 
 const inteiro = (s: string) => (s.trim() ? Number(s) : null)
 
 /** Corrige uma compra lida da fatura, ou acrescenta uma que faltou. Ainda não lança. */
-export function ItemFaturaForm({ inicial, categorias, onSalvar, onTirar }: { inicial: ItemFatura; categorias: Categoria[]; onSalvar: (i: ItemFatura) => void; onTirar?: () => void }) {
+export function ItemFaturaForm({ inicial, categorias, marcas, grupo, onSalvar, onTirar }: { inicial: ItemFatura; categorias: Categoria[]; marcas: 'terceiro' | 'nos' | null; grupo: Grupo | null; onSalvar: (i: ItemFatura) => void; onTirar?: () => void }) {
   const [descricao, setDescricao] = useState(inicial.descricao)
   const [valor, setValor] = useState(inicial.valor > 0 ? inicial.valor.toFixed(2).replace('.', ',') : '')
   const [data, setData] = useState(inicial.data ?? '')
@@ -16,6 +18,7 @@ export function ItemFaturaForm({ inicial, categorias, onSalvar, onTirar }: { ini
   const [parcela, setParcela] = useState(String(inicial.parcela ?? ''))
   const [parcelas, setParcelas] = useState(String(inicial.parcelas ?? ''))
   const [catId, setCatId] = useState(inicial.categoria_id ?? '')
+  const [marca, setMarca] = useState<Marca>(inicial.marca ?? null)
   const [estorno, setEstorno] = useState(inicial.tipo === 'entrada')
   const [erro, setErro] = useState<string | null>(null)
   const v = parseValor(valor)
@@ -26,7 +29,7 @@ export function ItemFaturaForm({ inicial, categorias, onSalvar, onTirar }: { ini
     const parcelado = forma === 'parcelado'
     const novo: ItemFatura = {
       ...inicial, descricao: descricao.trim(), valor: Math.round(v * 100) / 100, data: data || null, forma, tipo: estorno ? 'entrada' : 'saida',
-      parcela: parcelado ? k : null, parcelas: parcelado ? n : null, categoria_id: catId || null,
+      parcela: parcelado ? k : null, parcelas: parcelado ? n : null, categoria_id: catId || null, marca,
     }
     const p = problemaDe(novo)
     if (p) return setErro(p)
@@ -74,6 +77,8 @@ export function ItemFaturaForm({ inicial, categorias, onSalvar, onTirar }: { ini
           {categorias.filter((c) => c.tipo === 'saida').map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
         </select>
       </label>
+      {marcas === 'nos' && grupo && <CampoCompartilhar grupo={grupo} valor={marca} onMudar={setMarca} total={v} />}
+      {marcas === 'terceiro' && <Divisao dividida={marca === 'metade'} onMudar={(d) => setMarca(d ? 'metade' : null)} valor={v} />}
       {forma !== 'recorrente' && (
         <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" className="h-5 w-5 accent-cobalto" checked={estorno} onChange={(e) => setEstorno(e.target.checked)} />
