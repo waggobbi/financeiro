@@ -24,9 +24,11 @@ export async function listarSaldos(): Promise<Record<string, number>> {
   return Object.fromEntries(d.map((s: { conta_id: string; saldo: number }) => [s.conta_id, Number(s.saldo)]))
 }
 
-export async function salvarConta(c: Partial<Conta>) {
-  if (c.id) ok(await supabase.from('fin_contas').update(c).eq('id', c.id))
-  else ok(await supabase.from('fin_contas').insert(c))
+/** Devolve o id da conta salva. */
+export async function salvarConta(c: Partial<Conta>): Promise<string> {
+  if (!c.id) return (ok(await supabase.from('fin_contas').insert(c).select('id').single()) as { id: string }).id
+  ok(await supabase.from('fin_contas').update(c).eq('id', c.id))
+  return c.id
 }
 export async function excluirConta(id: string) {
   ok(await supabase.from('fin_contas').delete().eq('id', id))
