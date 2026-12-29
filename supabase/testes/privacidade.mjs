@@ -275,6 +275,16 @@ const [contaCasa] = ok(await caio.c.from('nos_contas_casa').select('*'), 'conta 
 const [acerto] = ok(await caio.c.from('nos_acertos').select('*'), 'acerto')
 const aluguel = ok(await caio.c.from('nos_gastos').select('*').eq('conta_casa_id', contaCasa.id).order('competencia'), 'aluguel')
 conferir(aluguel.length === 13, `o aluguel gerou ${aluguel.length} meses, e não 13`)
+// a anual vence de 12 em 12 meses e a parcelada acaba
+const daCasa = async (nome) => ok(await caio.c.from('nos_gastos').select('*').eq('descricao', nome).order('competencia'), nome)
+const novaConta = { p_id: null, p_valor: 100, p_primeiro: hojeBR, p_dia: 1, p_eu_pago: true, p_de_quem: 'metade' }
+ok(await ana.c.rpc('nos_salvar_conta_casa', { ...novaConta, p_descricao: 'Seguro', p_intervalo: 12 }), 'seguro')
+ok(await ana.c.rpc('nos_salvar_conta_casa', { ...novaConta, p_descricao: 'IPTU', p_parcelas: 10 }), 'iptu')
+ok(await ana.c.rpc('nos_gerar'), 'gerar de novo')
+const [seguro, iptu] = [await daCasa('Seguro'), await daCasa('IPTU')]
+conferir(seguro.length === 2 && Number(seguro[1].competencia.slice(0, 4)) === Number(seguro[0].competencia.slice(0, 4)) + 1 && seguro[1].competencia.slice(4) === seguro[0].competencia.slice(4), 'o seguro não ficou anual')
+conferir(iptu.length === 10 && iptu.every((g, i) => g.parcela_num === i + 1 && g.num_parcelas === 10), 'o IPTU não ficou com 10 parcelas')
+for (const g of [...seguro, ...iptu]) conferir(ok(await bia.c.from('nos_gastos').select('id').eq('id', g.id), 'gasto').length === 0, 'a Bia vê a conta da casa')
 for (const [quem, p] of [['a Bia', bia], ['o Caio', caio]]) {
   await nega(`${quem} corrige o gasto da Ana`, p.c.rpc('nos_salvar_gasto', { ...mercado, p_id: gasto, p_valor: 1, p_conta: null, p_categoria: null }))
   await nega(`${quem} apaga o gasto da Ana`, p.c.rpc('nos_apagar_gasto', { p_id: gasto }))

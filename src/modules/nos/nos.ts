@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase'
 import { buscarGrupo, type Grupo } from '../../lib/grupo'
-import { hoje } from '../../lib/format'
+import { hoje, somaMeses } from '../../lib/format'
 import { gerarRecorrentes } from '../financeiro/api'
 import { ehCartao } from '../financeiro/faturas'
 import type { Conta, DeQuem, Lancamento } from '../financeiro/types'
@@ -48,6 +48,11 @@ export type ContaCasa = {
   descricao: string
   valor: number
   dia: number
+  data_inicio: string
+  /** de quantos em quantos meses vence */
+  intervalo: number
+  /** nulo = sem data para acabar */
+  parcelas: number | null
   pago_por: string
   responsavel: string | null
 }
@@ -83,7 +88,10 @@ export async function carregarNos() {
     grupo,
     gastos: gastos.map((g) => ({ ...g, valor: Number(g.valor), valor_anterior: g.valor_anterior == null ? null : Number(g.valor_anterior), parte_outro: g.parte_outro == null ? null : Number(g.parte_outro) })),
     acertos: acertos.map((a) => ({ ...a, valor: Number(a.valor) })),
-    contas: (contas as ContaCasa[]).map((c) => ({ ...c, valor: Number(c.valor) })),
+    contas: (contas as ContaCasa[])
+      // parcelada que já venceu a última sai da lista
+      .filter((c) => !c.parcelas || somaMeses(c.data_inicio, c.parcelas - 1).slice(0, 7) >= hoje().slice(0, 7))
+      .map((c) => ({ ...c, valor: Number(c.valor) })),
     passagens,
   }
 }
@@ -207,8 +215,10 @@ export const apagarGasto = (id: string) => chamar('nos_apagar_gasto', { p_id: id
 export const pagarGasto = (id: string, valor: number, data: string, contaId: string | null) => chamar('nos_pagar', { p_id: id, p_valor: valor, p_data: data, p_conta: contaId })
 export const desfazerPagamentoGasto = (id: string) => chamar('nos_desfazer_pagamento', { p_id: id })
 export const pedirCorrecao = (id: string, mensagem: string | null) => chamar('nos_pedir_correcao', { p_id: id, p_mensagem: mensagem })
-export const salvarContaCasa = (c: { id: string | null; descricao: string; valor: number; primeiro: string | null; dia: number; euPago: boolean; deQuem: DeQuem }) =>
-  chamar('nos_salvar_conta_casa', { p_id: c.id, p_descricao: c.descricao, p_valor: c.valor, p_primeiro: c.primeiro, p_dia: c.dia, p_eu_pago: c.euPago, p_de_quem: c.deQuem })
+export const salvarContaCasa = (c: { id: string | null; descricao: string; valor: number; primeiro: string | null; dia: number; euPago: boolean; deQuem: DeQuem; intervalo: number; parcelas: number | null }) =>
+  chamar('nos_salvar_conta_casa', { p_id: c.id, p_descricao: c.descricao, p_valor: c.valor, p_primeiro: c.primeiro, p_dia: c.dia, p_eu_pago: c.euPago, p_de_quem: c.deQuem, p_intervalo: c.intervalo, p_parcelas: c.parcelas })
+export const quandoVence = (c: ContaCasa) =>
+  c.intervalo === 12 ? `Todo ano, em ${String(c.dia).padStart(2, '0')}/${c.data_inicio.slice(5, 7)}` : c.parcelas ? `Todo dia ${c.dia}, ${c.parcelas} parcelas` : `Todo dia ${c.dia}`
 export const encerrarContaCasa = (id: string) => chamar('nos_encerrar_conta_casa', { p_id: id })
 export const registrarAcerto = (recebi: boolean, valor: number, data: string, contaId: string | null) => chamar('nos_registrar_acerto', { p_recebi: recebi, p_valor: valor, p_data: data, p_conta: contaId })
 export const confirmarAcerto = (id: string, contaId: string | null) => chamar('nos_confirmar_acerto', { p_id: id, p_conta: contaId })
