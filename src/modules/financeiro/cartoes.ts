@@ -2,7 +2,7 @@ import { deslocaMes, hoje, metade, somaMeses } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
 import { COLUNAS_LANC, gerarRecorrentes, lerLancamento, type LinhaLanc } from './api'
 import { faturaAberta, faturaDaCompra, type Cartao } from './faturas'
-import type { Assinatura, DeQuem, FechamentoAlterado, Lancamento, PagamentoCartao, Tipo } from './types'
+import type { Assinatura, DeQuem, FechamentoAlterado, Lancamento, Marca, PagamentoCartao, Tipo } from './types'
 
 function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
@@ -42,8 +42,8 @@ export type NovaCompra = {
   vencimentos?: string[]
   /** mês da fatura em que entra a primeira parcela lançada */
   fatura: string
-  /** em cartão dos dois; nulo = só eu vejo */
-  nos_de_quem: DeQuem | null
+  /** compra compartilhada; nulo = só eu vejo */
+  nos_de_quem: Marca | null
   /** valor de cada parcela lançada; uma só = à vista */
   valores: number[]
   /** valor cheio de cada parcela, quando a minha parte não é tudo */
@@ -152,7 +152,7 @@ export async function editarCompra(
 }
 
 /** Muda de quem é a compra em todas as parcelas dela. */
-async function repartirParcelas(parcelamentoId: string, deQuem: DeQuem, nos: DeQuem | null) {
+async function repartirParcelas(parcelamentoId: string, deQuem: DeQuem, nos: Marca | null) {
   const parcelas = ok(
     await supabase.from('fin_lancamentos').select('id, valor, valor_compra').eq('parcelamento_id', parcelamentoId),
   ) as Pick<Lancamento, 'id' | 'valor' | 'valor_compra'>[]

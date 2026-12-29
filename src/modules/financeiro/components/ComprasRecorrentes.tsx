@@ -4,7 +4,7 @@ import { Modal } from '../../../components/Modal'
 import { dataBR, hoje, moeda } from '../../../lib/format'
 import { cancelarAssinatura, repartir } from '../cartoes'
 import { aCobrar, type Cartao } from '../faturas'
-import type { NosDoCartao } from '../../nos/nos'
+import type { Grupo } from '../../../lib/grupo'
 import type { Assinatura, Categoria, Lancamento } from '../types'
 import { AssinaturaForm } from './AssinaturaForm'
 
@@ -14,14 +14,14 @@ export function ComprasRecorrentes({
   assinaturas,
   compras,
   categorias,
-  nos,
+  grupo,
   onMudou,
 }: {
   cartao: Cartao
   assinaturas: Assinatura[]
   compras: Lancamento[]
   categorias: Categoria[]
-  nos: NosDoCartao | null
+  grupo: Grupo | null
   onMudou: () => void
 }) {
   const [aberta, setAberta] = useState<Assinatura | null>(null)
@@ -60,7 +60,7 @@ export function ComprasRecorrentes({
       {aberta && proxima && (
         <Modal titulo={aberta.descricao} onClose={() => setAberta(null)}>
           <Erro msg={erro} />
-          <AssinaturaForm assinatura={aberta} cobranca={proxima} cartao={cartao} categorias={categorias} nos={nos} onPronto={() => (setAberta(null), onMudou())} />
+          <AssinaturaForm assinatura={aberta} cobranca={proxima} cartao={cartao} categorias={categorias} grupo={grupo} onPronto={() => (setAberta(null), onMudou())} />
           <div className="mt-5 border-t border-claro pt-4">
             <button
               className="btn-danger"

@@ -75,16 +75,13 @@ export function faturaAberta(c: Cartao, hoje: string, alterados: FechamentoAlter
 /**
  * Troca as compras de cartão por uma linha por fatura, para telas que mostram o que há a pagar.
  * Com soFalta, o valor da linha é o que resta pagar. Cartão de outra pessoa tem sempre uma linha só
- * por fatura: os pagamentos parciais aparecem em valor_pago. Se for um cartão dos dois, não há o que pagar
- * ao banco: a minha parte está na soma do Nós.
+ * por fatura: os pagamentos parciais aparecem em valor_pago.
  */
 export function agruparFaturas(itens: Lancamento[], contas: Conta[], soFalta = false): Lancamento[] {
   const terceiros = new Set(contas.filter((c) => c.de_terceiro).map((c) => c.id))
-  const doNos = new Set(contas.filter((c) => c.de_terceiro && c.nos_cartao_id).map((c) => c.id))
   const grupos = new Map<string, Lancamento[]>()
   const saida: Lancamento[] = []
   for (const l of itens) {
-    if (soFalta && l.conta_id && doNos.has(l.conta_id)) continue
     if (l.nos_gasto_id && !l.fatura && soFalta) {
       // quem paga desembolsa o valor cheio; para o outro, não há o que pagar ao banco
       if (l.valor_compra != null) saida.push({ ...l, valor: l.valor_compra, valor_compra: null })

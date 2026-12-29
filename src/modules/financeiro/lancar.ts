@@ -25,7 +25,7 @@ export type Novo = {
   vezes: number
   /** gasto que o outro também vê, e de quem ele é; nulo = só eu vejo */
   dosDois: DeQuem | null
-  /** cartão de outra pessoa que não está ligado ao Nós: metade é minha */
+  /** cartão de outra pessoa: metade é minha */
   dividida: boolean
 }
 
@@ -35,17 +35,19 @@ export async function lancar(n: Novo): Promise<string | null> {
   const comum = { tipo: n.tipo, descricao: n.descricao, categoria_id: n.categoria_id, etiquetas: n.etiquetas, observacao: n.observacao }
   if (conta && ehCartao(conta)) {
     if (!cartaoConfigurado(conta)) throw new Error(`Informe o fechamento e o vencimento do ${conta.nome} em Cartões antes de lançar.`)
-    const minha = repartir(valor, dosDois ?? (n.dividida ? 'metade' : 'eu'))
+    // no cartão, compartilhar o que é só meu não muda nada para o outro
+    const marca = dosDois === 'eu' ? null : dosDois
+    const minha = repartir(valor, marca ?? (n.dividida ? 'metade' : 'eu'))
     if (repetir === 'recorrente') {
       const { tipo: _, ...a } = comum
-      return criarAssinatura({ ...a, conta_id: conta.id, valor, dividida: minha.valor_compra != null && minha.valor > 0, nos_de_quem: dosDois, data_inicio: n.data })
+      return criarAssinatura({ ...a, conta_id: conta.id, valor, dividida: minha.valor_compra != null && minha.valor > 0, nos_de_quem: marca, data_inicio: n.data })
     }
     const partes = (v: number) => (repetir === 'parcelado' ? divideParcelas(v, vezes) : [v])
     return criarCompra({
       ...comum,
       conta_id: conta.id,
       data_compra: n.data,
-      nos_de_quem: dosDois,
+      nos_de_quem: marca,
       fatura: await faturaPara(conta, n.data),
       valores: partes(minha.valor),
       valoresCompra: minha.valor_compra != null ? partes(valor) : null,
@@ -67,13 +69,9 @@ export async function lancar(n: Novo): Promise<string | null> {
   return salvarLancamento({ ...comum, conta_id, valor, data_vencimento: n.data, data_pagamento: n.pagoEm })
 }
 
-/** Dá para dividir um gasto desta conta com o outro? No cartão, só se ele for dos dois ou de outra pessoa. */
-export const podeDividir = (conta: Conta, grupo: Grupo | null) => (ehCartao(conta) ? (grupo != null && conta.nos_cartao_id != null) || conta.de_terceiro : grupo != null)
+/** Dá para dividir um gasto desta conta com o outro? Em cartão de outra pessoa, sim, mesmo sem ninguém ligado. */
+export const podeDividir = (conta: Conta, grupo: Grupo | null) => grupo != null || conta.de_terceiro
 
 /** Os campos de "só meu" e "dividido" para lancar(), conforme a conta. */
-export function divisaoDe(conta: Conta, grupo: Grupo | null, dividido: boolean): Pick<Novo, 'dosDois' | 'dividida'> {
-  const doNos = grupo != null && (!ehCartao(conta) || conta.nos_cartao_id != null)
-  // no cartão do outro, ele paga a fatura e por isso vê até o que é só meu
-  if (doNos) return { dosDois: dividido ? 'metade' : ehCartao(conta) && conta.de_terceiro ? 'eu' : null, dividida: false }
-  return { dosDois: null, dividida: dividido && conta.de_terceiro }
-}
+export const divisaoDe = (conta: Conta, dividido: boolean): Pick<Novo, 'dosDois' | 'dividida'> =>
+  conta.de_terceiro ? { dosDois: null, dividida: dividido } : { dosDois: dividido ? 'metade' : null, dividida: false }

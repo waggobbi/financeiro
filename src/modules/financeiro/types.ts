@@ -13,8 +13,6 @@ export type Conta = {
   dia_vencimento: number | null
   /** cartão de outra pessoa: o saldo_inicial negativo é o que já se devia a ela */
   de_terceiro: boolean
-  /** cartão dos dois: o mesmo id no cartão do dono e no do outro */
-  nos_cartao_id: string | null
 }
 
 /** Dinheiro pago ao dono de um cartão de outra pessoa. Abate a dívida; não é um gasto novo. */
@@ -34,6 +32,8 @@ export type Categoria = { id: string; nome: string; tipo: Tipo; cor: string }
 
 /** De quem é a compra, do ponto de vista de quem olha. */
 export type DeQuem = 'metade' | 'eu' | 'outro'
+/** Marca de compra compartilhada no cartão: dividida ou toda do outro. */
+export type Marca = Exclude<DeQuem, 'eu'>
 
 export type Lancamento = {
   id: string
@@ -63,9 +63,9 @@ export type Lancamento = {
   etiquetas: string[]
   /** veio do Nós: valor é a minha parte, e valor_compra só existe se sou eu quem paga */
   nos_gasto_id: string | null
-  /** compra em cartão dos dois; nulo = só eu vejo. A minha parte pode ser zero, e aí valor_compra tem o valor cheio */
-  nos_de_quem: DeQuem | null
-  /** foi o outro que lançou: só ele corrige */
+  /** compra compartilhada; nulo = só eu vejo. A minha parte pode ser zero, e aí valor_compra tem o valor cheio */
+  nos_de_quem: Marca | null
+  /** minha parte em uma compra que o outro lançou no cartão dele: só ele corrige */
   nos_espelho: boolean
   /** só no que o outro lançou: total de parcelas e se é cobrança recorrente */
   nos_parcelas: number | null
@@ -87,7 +87,7 @@ export type Assinatura = {
   dia: number
   data_inicio: string
   etiquetas: string[]
-  nos_de_quem: DeQuem | null
+  nos_de_quem: Marca | null
 }
 
 /** Dinheiro que mudou de conta. Não é entrada nem saída. Conta nula = foi excluída. */

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { Avatar } from '../../../components/Avatar'
 import { Erro } from '../../../components/Erro'
 import { Icone } from '../../../components/Icone'
@@ -10,8 +10,9 @@ import { encerrarGrupo, type Grupo } from '../../../lib/grupo'
 import { dataBR, hoje, mesAtual, moeda, nomeMes } from '../../../lib/format'
 import { useCadastros, useCarregar } from '../../financeiro/api'
 import { AcertoForm, ConfirmarForm, TabelaConta } from '../components/AcertoForm'
+import { AceitarPassagem } from '../components/Passagem'
 import { GastoModal } from '../components/GastoModal'
-import { aindaVem, apagarAcerto, carregarNos, contaDoMes, parte, pedirCorrecao, quando, saldoAgora, type Acerto, type Gasto } from '../nos'
+import { aindaVem, apagarAcerto, carregarNos, contaDoMes, parte, pedirCorrecao, quando, saldoAgora, type Acerto, type Gasto, type Passagem } from '../nos'
 
 const diaMes = (data: string) => dataBR(data).slice(0, 5)
 
@@ -22,11 +23,12 @@ export function Nos() {
   const cad = useCadastros()
   const nos = useCarregar(carregarNos, [])
   const [tela, setTela] = useState<'fechar' | Acerto | null>(null)
+  const [passagem, setPassagem] = useState<Passagem | null>(null)
   const [erro, setErro] = useState<string | null>(null)
 
   if (cad.erro || nos.erro) return <Corpo><Erro msg={cad.erro ?? nos.erro} /></Corpo>
   if (!cad.dados || !nos.dados) return <Carregando />
-  const { grupo, gastos, acertos, cartoes } = nos.dados
+  const { grupo, gastos, acertos, passagens } = nos.dados
   if (!grupo)
     return (
       <>
@@ -41,23 +43,29 @@ export function Nos() {
   const saldo = saldoAgora(gastos, acertos, grupo)
   const conta = contaDoMes(gastos, acertos, grupo, mes)
   const nome = nomeMes(mes).split(' ')[0].toLowerCase()
-  const aberto = gastos.find((g) => g.id === sp.get('gasto') && !g.apagado_em && !g.cartao_id)
+  const aberto = gastos.find((g) => g.id === sp.get('gasto') && !g.apagado_em)
   const abrir = (id: string | null) => setSp({ ...(sp.get('mes') ? { mes } : {}), ...(id ? { gasto: id } : {}) })
 
   const previstos = gastos
-    .filter((g) => !g.cartao_id && !g.data_pagamento && !g.apagado_em && (g.data_vencimento.startsWith(mes) || (mes === mesAtual() && g.data_vencimento < h)))
+    .filter((g) => !g.cartao_nome && !g.data_pagamento && !g.apagado_em && (g.data_vencimento.startsWith(mes) || (mes === mesAtual() && g.data_vencimento < h)))
     .sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento))
   const feitos = [
     // compra de cartão aparece somada por cartão; só a apagada aparece aqui, para explicar a mudança
-    ...gastos.filter((g) => (!g.cartao_id || g.apagado_em) && quando(g)?.startsWith(mes)).map((g) => ({ data: quando(g)!, g, a: null })),
+    ...gastos.filter((g) => (!g.cartao_nome || g.apagado_em) && quando(g)?.startsWith(mes)).map((g) => ({ data: quando(g)!, g, a: null })),
     ...acertos.filter((a) => a.data.startsWith(mes)).map((a) => ({ data: a.data, g: null, a })),
   ].sort((a, b) => b.data.localeCompare(a.data))
-  const doCartao = cartoes
-    .map((c) => ({ c, conta: contas.find((x) => x.nos_cartao_id === c.id), gs: gastos.filter((g) => g.cartao_id === c.id && !g.apagado_em && quando(g)!.startsWith(mes) && quando(g)! <= h) }))
-    .filter(({ gs }) => gs.length > 0)
+  // no mês de hoje, só o que já conta; nos próximos, o que vai entrar
+  const cartoes = new Map<string, Gasto[]>()
+  for (const g of gastos) {
+    if (!g.cartao_nome || g.apagado_em || !g.entra_em!.startsWith(mes) || (mes === mesAtual() && g.entra_em! > h)) continue
+    const k = `${g.pago_por}:${g.cartao_nome}`
+    cartoes.set(k, [...(cartoes.get(k) ?? []), g])
+  }
+  const doCartao = [...cartoes.values()].map((gs) => gs.sort((a, b) => b.data_compra!.localeCompare(a.data_compra!))).sort((a, b) => Number(a[0].pago_por === eu.id) - Number(b[0].pago_por === eu.id) || a[0].cartao_nome!.localeCompare(b[0].cartao_nome!))
   const vem = aindaVem(gastos, grupo)
-  const semLigar = cartoes.filter((c) => c.dono === outro.id && c.ativo && !c.ligado)
-  const abrirCompra = (g: Gasto) => navigate(`/financeiro/cartoes?cartao=${contas.find((c) => c.nos_cartao_id === g.cartao_id)?.id}&fatura=${g.fatura!.slice(0, 7)}&compra=${g.id}`)
+  const ofertas = passagens.filter((p) => p.de === outro.id)
+  // a compra que eu lancei se corrige na fatura; a do outro abre aqui
+  const abrirGasto = (g: Gasto) => (g.cartao_nome && g.lancado_por === eu.id ? navigate(`/financeiro/cartoes?compra=${g.id}`) : abrir(g.id))
   const aConfirmar = acertos.filter((a) => !a.confirmado_em && a.registrado_por !== eu.id)
   const correcoes = gastos.filter((g) => g.correcao && g.lancado_por === eu.id && !g.apagado_em)
 
@@ -86,14 +94,14 @@ export function Nos() {
               <button className="btn bg-white/60 hover:bg-white" onClick={() => confirm('Apagar este registro? O valor volta para a conta.') && acao(() => apagarAcerto(a.id))}>Não está certo</button>
             </Aviso>
           ))}
-          {semLigar.map((c) => (
-            <Aviso key={c.id} texto={<>{outro.nome} compartilhou o cartão <strong>{c.nome}</strong> com você.</>}>
-              <Link className="btn-escuro" to="/financeiro/cartoes">Ligar ao meu hub</Link>
+          {ofertas.map((p) => (
+            <Aviso key={p.id} texto={<>{outro.nome} quer passar para você as compras que lançou em <strong>{p.nome}</strong>.</>}>
+              <button className="btn-escuro" onClick={() => setPassagem(p)}>Ver compras</button>
             </Aviso>
           ))}
           {correcoes.map((g) => (
             <Aviso key={g.id} texto={<>{outro.nome} pediu correção em <strong>{g.descricao}</strong>: {g.correcao}</>}>
-              <button className="btn-escuro" onClick={() => (g.cartao_id ? abrirCompra(g) : abrir(g.id))}>Abrir</button>
+              <button className="btn-escuro" onClick={() => abrirGasto(g)}>Abrir</button>
               <button className="btn bg-white/60 hover:bg-white" onClick={() => acao(() => pedirCorrecao(g.id, null))}>Está certo assim</button>
             </Aviso>
           ))}
@@ -131,40 +139,43 @@ export function Nos() {
               <section>
                 <h2 className="titulo mb-3">Nos cartões</h2>
                 <div className="divide-y divide-claro border-y border-claro">
-                  {doCartao.map(({ c, conta: k, gs }) => {
-                    const minha = gs.reduce((a, g) => a + parte(g, eu.id), 0)
-                    const dentro = (
-                      <>
+                  {doCartao.map((gs) => (
+                    <details key={gs[0].id} open className="group">
+                      <summary className="flex min-h-15 cursor-pointer list-none items-center gap-3 py-2 hover:bg-nevoa [&::-webkit-details-marker]:hidden">
+                        <Avatar pessoa={gs[0].pago_por === eu.id ? eu : outro} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[17px] font-semibold">{k?.nome ?? c.nome}</span>
-                          <span className="text-sm text-suave">{gs.length === 1 ? 'Uma compra' : `${gs.length} compras`}, {c.dono === eu.id ? 'seu cartão' : `cartão de ${outro.nome}`}</span>
+                          <span className="block truncate text-[17px] font-bold">{gs[0].cartao_nome}</span>
+                          <span className="text-sm text-suave">{gs[0].pago_por === eu.id ? 'seu cartão' : `cartão de ${outro.nome}`}, {gs.length === 1 ? 'uma compra' : `${gs.length} compras`}</span>
                         </span>
                         <span className="text-right whitespace-nowrap">
                           <span className="block text-[17px] font-bold tabular-nums">{moeda(gs.reduce((a, g) => a + (g.estorno ? -g.valor : g.valor), 0))}</span>
-                          <span className="text-sm text-suave">sua parte {moeda(minha)}</span>
+                          <span className="text-sm text-suave">sua parte {moeda(gs.reduce((a, g) => a + parte(g, eu.id), 0))}</span>
                         </span>
-                      </>
-                    )
-                    const classe = 'flex min-h-15 items-center gap-3 py-2'
-                    return k ? (
-                      <Link key={c.id} className={`${classe} hover:bg-nevoa`} to={`/financeiro/cartoes?cartao=${k.id}&fatura=${gs.map((g) => g.fatura!.slice(0, 7)).sort().at(-1)}`}>{dentro}</Link>
-                    ) : <div key={c.id} className={classe}>{dentro}</div>
-                  })}
+                        <span className="text-cobalto transition group-open:rotate-90"><Icone nome="proximo" /></span>
+                      </summary>
+                      <div className="divide-y divide-claro border-t border-claro">
+                        {gs.map((g) => <LinhaCompra key={g.id} g={g} grupo={grupo} onAbrir={() => abrirGasto(g)} />)}
+                      </div>
+                    </details>
+                  ))}
                 </div>
+                {mes > mesAtual() && <p className="mt-3 text-sm">São parcelas e cobranças que ainda vão entrar na soma.</p>}
               </section>
             )}
-            <section>
-              <h2 className="titulo mb-3">O que já foi pago</h2>
-              {feitos.length === 0 ? (
-                <div className="vazio">Nenhum gasto dos dois em {nome}. Use “Novo gasto” para lançar o primeiro.</div>
-              ) : (
-                <div className="divide-y divide-claro border-y border-claro">
-                  {feitos.map(({ g, a }) => (g ? <LinhaGasto key={g.id} g={g} grupo={grupo} onAbrir={() => abrir(g.id)} /> : (
-                    <LinhaAcerto key={a!.id} a={a!} grupo={grupo} onApagar={() => confirm('Apagar este pagamento? O valor volta para a conta.') && acao(() => apagarAcerto(a!.id))} />
-                  )))}
-                </div>
-              )}
-            </section>
+            {(feitos.length > 0 || doCartao.length === 0) && (
+              <section>
+                <h2 className="titulo mb-3">O que já foi pago</h2>
+                {feitos.length === 0 ? (
+                  <div className="vazio">Nenhum gasto dos dois em {nome}. Use “Novo gasto” para lançar o primeiro.</div>
+                ) : (
+                  <div className="divide-y divide-claro border-y border-claro">
+                    {feitos.map(({ g, a }) => (g ? <LinhaGasto key={g.id} g={g} grupo={grupo} onAbrir={() => abrir(g.id)} /> : (
+                      <LinhaAcerto key={a!.id} a={a!} grupo={grupo} onApagar={() => confirm('Apagar este pagamento? O valor volta para a conta.') && acao(() => apagarAcerto(a!.id))} />
+                    )))}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         </div>
         <details className="mt-12 text-suave">
@@ -180,6 +191,11 @@ export function Nos() {
       </Corpo>
 
       {aberto && <GastoModal key={aberto.id} grupo={grupo} gasto={aberto} contas={contas} categorias={categorias} onFechar={() => abrir(null)} onPronto={pronto} />}
+      {passagem && (
+        <Modal titulo={`Compras de ${outro.nome}`} onClose={() => setPassagem(null)}>
+          <AceitarPassagem passagem={passagem} grupo={grupo} contas={contas} onPronto={() => (setPassagem(null), cad.recarregar(), nos.recarregar())} />
+        </Modal>
+      )}
       {tela === 'fechar' && (
         <Modal titulo="Fechar o mês" onClose={() => setTela(null)}>
           <div className="mb-5"><TabelaConta {...contaDoMes(gastos, acertos, grupo, mesAtual())} grupo={grupo} /></div>
@@ -224,6 +240,28 @@ function LinhaGasto({ g, grupo, onAbrir }: { g: Gasto; grupo: Grupo; onAbrir: ()
   )
   if (g.apagado_em) return <div className="flex min-h-15 items-center gap-3 py-2 text-suave">{texto}</div>
   return <button className="flex min-h-15 w-full cursor-pointer items-center gap-3 py-2 text-left hover:bg-nevoa" onClick={onAbrir}>{texto}</button>
+}
+
+/** Compra compartilhada no cartão de um dos dois. */
+function LinhaCompra({ g, grupo, onAbrir }: { g: Gasto; grupo: Grupo; onAbrir: () => void }) {
+  const minha = parte(g, grupo.eu.id)
+  return (
+    <button className="flex min-h-15 w-full cursor-pointer items-center gap-3 py-2 text-left hover:bg-nevoa" onClick={onAbrir}>
+      <span className="w-11 shrink-0 text-sm tabular-nums text-suave">{diaMes(g.data_compra!)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[17px] font-semibold">{g.descricao}</span>
+        <span className="flex flex-wrap gap-x-3 text-sm text-suave">
+          <span>{g.responsavel == null ? `Sua parte ${moeda(Math.abs(minha))}` : minha === 0 ? `Só de ${grupo.outro.nome}` : 'Só sua'}</span>
+          {g.estorno && <span>Estorno</span>}
+          {g.parcela_num && <span>Parcela {g.parcela_num} de {g.num_parcelas}</span>}
+          {g.recorrente && <span>Todo mês</span>}
+          {g.valor_anterior != null && <span>Corrigida, era {moeda(g.valor_anterior)}</span>}
+          {g.correcao && <span className="font-semibold text-alerta">Correção pedida</span>}
+        </span>
+      </span>
+      <span className="text-[17px] font-bold tabular-nums whitespace-nowrap">{g.estorno && '− '}{moeda(g.valor)}</span>
+    </button>
+  )
 }
 
 function LinhaAcerto({ a, grupo, onApagar }: { a: Acerto; grupo: Grupo; onApagar: () => void }) {

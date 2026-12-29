@@ -93,10 +93,10 @@ transferência com o que adiantou. Rode `npm run teste:privacidade` depois de me
 
 Foto de cada pessoa (`0013`): fica em `hub_membros`, reduzida pelo site, e só o grupo vê. Nunca ponha fotos em `public/`.
 
-Cartão compartilhado (`0012`): o dono tem o cartão normal e a outra pessoa tem um "cartão de outra pessoa", ligados por
-`fin_contas.nos_cartao_id`. A compra fica em `fin_lancamentos` de quem lançou, com `nos_de_quem` (`metade`, `eu`, `outro`
-ou vazio, que é privado). Gatilhos do banco mantêm a linha em `nos_gastos` e uma cópia protegida (`nos_espelho`) no
-financeiro da outra pessoa. Na fatura do dono o valor cheio é `valor_compra`, e `valor` é só a parte dele.
+Compra compartilhada (`0015`, que substitui o cartão compartilhado da `0012`): cada um lança nos próprios cartões e marca a
+compra em `nos_de_quem` (`metade`, `outro` ou vazio, que é privado). Gatilhos do banco mantêm a linha em `nos_gastos` e a
+parte da outra pessoa no financeiro dela (`nos_espelho`, sem conta nem fatura). Na fatura o valor cheio é `valor_compra`, e
+`valor` é só a parte de quem lançou. A `0016` apaga colunas antigas: rode só depois de publicar o site.
 
 ### Gastos pelo iPhone
 A função `gastos` recebe o aviso do Apple Pay, um comprovante ou um texto e grava em `fin_recebidos` (`0014`), a lista
