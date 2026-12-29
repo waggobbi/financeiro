@@ -103,6 +103,17 @@ A função `gastos` recebe o aviso do Apple Pay, um comprovante ou um texto e gr
 **Para conferir**. Nada vira lançamento sozinho: a pessoa confirma, e a tela avisa quando o gasto parece repetido.
 O texto da imagem é tratado como dado, nunca como instrução para a IA.
 
+### Contas por e-mail
+Cada pessoa cria um endereço em **Para conferir → Contas por e-mail** (`0018`) e o cadastra na companhia de luz, de água etc.
+O Resend recebe o e-mail e avisa a função `gastos` (webhook assinado), que guarda o PDF, extrai o texto (`unpdf`, com as senhas
+que a pessoa guardou) e lê com a IA. A conta espera em **Para conferir** e, aceita, vai para **A pagar** com o código e o Pix.
+Se a conta já estava prevista, `fin_recebido_prevista` acerta o valor e o vencimento dela, inclusive no Nós.
+
+- Código de barras e Pix só são aceitos com os dígitos verificadores certos (`gastos/codigos.ts`, usado também pelo site).
+- O QR code e as barras desenhadas são lidos no navegador, quando a pessoa abre a lista (`codigosDoArquivo.ts`).
+- Para ligar: um domínio com recebimento no Resend (ou o `.resend.app` da conta) e uma chave “Full access”, colados nessa tela.
+  A chave e o segredo do webhook ficam no Vault. O hub nunca paga nada.
+
 ### Importar fatura
 Em **Cartões → Importar fatura**, a pessoa manda o PDF do banco ou prints. A mesma função `gastos` lê com a IA e grava a lista em
 `fin_importacoes` (`0017`); o arquivo não é guardado. PDF com senha é aberto no navegador e vai como imagem, então a senha não sai

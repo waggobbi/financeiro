@@ -8,7 +8,7 @@ import { divisaoDe, lancar, podeDividir } from '../lancar'
 import { anexarAo, concluir, descartar, juntar, lerDeNovo, quita, type Parecido, type Recebido } from '../recebidos'
 import type { Categoria, Conta } from '../types'
 
-const ORIGEM: Record<Recebido['origem'], string> = { apple_pay: 'Apple Pay', arquivo: 'Comprovante', texto: 'Digitado' }
+const ORIGEM: Record<Recebido['origem'], string> = { apple_pay: 'Apple Pay', arquivo: 'Comprovante', texto: 'Digitado', email: 'E-mail' }
 
 /** Um gasto que chegou: confere conta e categoria aqui mesmo e lança com um toque. */
 export function ItemRecebido({ r, parecido, contas, categorias, grupo, fazer, onAjustar }: {
@@ -51,18 +51,6 @@ export function ItemRecebido({ r, parecido, contas, categorias, grupo, fazer, on
       })
       return `${r.descricao} lançado em ${conta!.nome}${dividido ? ', dividido' : ''}.`
     })
-  async function abrir() {
-    const aba = window.open('', '_blank') // a aba abre já no clique; depois de esperar, o navegador bloquearia
-    try {
-      const url = await endereco({ caminho: r.caminho! })
-      if (aba) aba.location.href = url
-      else location.href = url
-    } catch (e) {
-      aba?.close()
-      await agir(async () => { throw e })
-    }
-  }
-
   return (
     <li className="cartao p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -81,7 +69,7 @@ export function ItemRecebido({ r, parecido, contas, categorias, grupo, fazer, on
       </div>
 
       {r.observacao && <p className="mt-2 text-sm">{r.observacao}</p>}
-      {r.caminho && <button type="button" className="mt-1 flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-cobalto underline" onClick={abrir}><Icone nome="clipe" />Ver comprovante</button>}
+      {r.caminho && <VerArquivo caminho={r.caminho} rotulo="Ver comprovante" agir={agir} />}
 
       {(r.erro || r.estado === 'converter') && (
         <Faixa cor="bg-nevoa" acao={r.caminho && r.estado !== 'converter' && <button type="button" className="btn-ghost" disabled={ocupado} onClick={() => agir(async () => (await lerDeNovo(r), null))}>Ler de novo</button>}>
@@ -137,7 +125,22 @@ export function ItemRecebido({ r, parecido, contas, categorias, grupo, fazer, on
   )
 }
 
-function Faixa({ cor, acao, children }: { cor: string; acao?: ReactNode; children: ReactNode }) {
+export function VerArquivo({ caminho, rotulo, agir }: { caminho: string; rotulo: string; agir: (f: () => Promise<string | null>) => Promise<void> }) {
+  async function abrir() {
+    const aba = window.open('', '_blank') // a aba abre já no clique; depois de esperar, o navegador bloquearia
+    try {
+      const url = await endereco({ caminho })
+      if (aba) aba.location.href = url
+      else location.href = url
+    } catch (e) {
+      aba?.close()
+      await agir(async () => { throw e })
+    }
+  }
+  return <button type="button" className="mt-1 flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-cobalto underline" onClick={abrir}><Icone nome="clipe" />{rotulo}</button>
+}
+
+export function Faixa({ cor, acao, children }: { cor: string; acao?: ReactNode; children: ReactNode }) {
   return (
     <div className={`mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded px-3 py-2 ${cor}`}>
       <p className="min-w-0 flex-1 basis-52">{children}</p>

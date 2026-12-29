@@ -6,10 +6,13 @@
 //   O arquivo também pode ser o corpo inteiro do pedido, com a chave no cabeçalho "chave": é mais fácil de montar no iPhone.
 //   A resposta é um texto curto, que o atalho mostra como notificação.
 // Do site, com o login: o mesmo formulário sem a chave, {acao: "ler", id, caminho?}, {acao: "testar"} e
+//   {acao: "ligar_email", dominio, chaveResend} e
 //   acao "fatura" com os arquivos de uma fatura de cartão: vai para fin_importacoes, e o arquivo não é guardado.
+// Do Resend: o aviso de que chegou um e-mail, com assinatura (ver email.ts).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
-import { ErroLeitura, lerArquivo, lerFatura, testar, type Opcao, type Uso } from './ia.ts'
+import { ErroLeitura, lerArquivo, lerConta, lerFatura, testar, type Opcao, type Uso } from './ia.ts'
+import { anexosDe, baixar, destinos, ligar, remetenteCerto, remetenteDe, textoDe, textoDoPdf, vemDoResend, buscarEmail, type AvisoResend } from './email.ts'
 import { lerDinheiro, lerFrase, semAcento } from './texto.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
@@ -39,7 +42,7 @@ function ok<T>(res: { data: T; error: { message: string } | null }): T {
 }
 
 type Conta = Opcao & { tipo: string }
-type Recebido = { id: string; user_id: string; origem: string; descricao: string | null; valor: number | null; caminho: string | null }
+type Recebido = { id: string; user_id: string; origem: string; descricao: string | null; valor: number | null; caminho: string | null; email_texto: string | null }
 
 const hojeBR = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
 const contasDe = async (user: string) => ok(await banco.from('fin_contas').select('id, nome, tipo').eq('user_id', user).eq('ativo', true).order('nome')) as Conta[]
@@ -231,8 +234,101 @@ async function fatura(user: string, arquivos: File[], nome: string, conta: strin
   return id
 }
 
+const SEM_VENCIMENTO = 'Não encontrei o vencimento. Confira a data antes de guardar.'
+const senhasDe = async (user: string) => (ok(await banco.from('fin_caixas').select('senhas').eq('user_id', user).maybeSingle()) as { senhas: string[] } | null)?.senhas ?? []
+
+/** Lê uma conta que chegou por e-mail. Se não der, ela continua na lista, com o motivo e o texto do e-mail. */
+async function lerContaRecebida(r: Recebido, anexo: { bytes: Uint8Array; tipo: string } | null): Promise<string> {
+  const mudar = async (m: Record<string, unknown>) => void ok(await banco.from('fin_recebidos').update(m).eq('id', r.id))
+  try {
+    const email = r.email_texto ?? ''
+    let fonte: Parameters<typeof lerConta>[1] = { texto: email }
+    if (anexo) {
+      const pdf = anexo.tipo === 'application/pdf' ? await textoDoPdf(anexo.bytes, await senhasDe(r.user_id)) : null
+      if (pdf?.senha) throw new ErroLeitura('Este PDF tem senha. Guarde a senha em Contas por e-mail e toque em Ler de novo.')
+      if (pdf && pdf.texto.replace(/\s/g, '').length > 200) fonte = { texto: pdf.texto }
+      else if (pdf?.protegido) throw new ErroLeitura('A IA não consegue ler este PDF, porque ele é protegido e só tem imagens.')
+      else if (anexo.bytes.length > MAX_LER) throw new ErroLeitura('O arquivo é grande demais para a IA ler.')
+      else fonte = { arquivo: { tipo: anexo.tipo, base64: encodeBase64(anexo.bytes) } }
+    }
+    const categorias = ok(await banco.from('fin_categorias').select('id, nome').eq('user_id', r.user_id).eq('tipo', 'saida').order('nome')) as Opcao[]
+    const { conta } = await comIA(r.user_id, (chave) => lerConta(chave, fonte, email, hojeBR(), categorias))
+    const { vencimento, ...lida } = conta
+    await mudar({
+      ...lida,
+      ...(vencimento ? { data: vencimento } : {}),
+      categoria_id: (await categoriaDe(r.user_id, conta.descricao)) ?? conta.categoria_id,
+      estado: 'pronto',
+      erro: vencimento ? null : SEM_VENCIMENTO,
+      codigos_vistos: false,
+    })
+    return resumo(conta)
+  } catch (e) {
+    if (!(e instanceof ErroLeitura)) console.error('conta:', (e as Error).message)
+    await mudar({ estado: 'falhou', erro: e instanceof ErroLeitura ? e.message : 'Não consegui ler. Tente de novo.' })
+    return 'Guardei a conta, mas falta preencher.'
+  }
+}
+
+/** Guarda o que chegou antes de responder ao Resend, que repete o aviso se algo falhar, e lê em segundo plano. */
+async function receberEmail(req: Request): Promise<Response> {
+  const segredos = ok(await banco.rpc('hub_receber_segredos')) as { resend_receber?: string; resend_webhook?: string } | null
+  const corpo = await req.text()
+  if (!segredos?.resend_receber || !segredos.resend_webhook || !(await vemDoResend(req.headers, corpo, segredos.resend_webhook))) return new Response('assinatura inválida', { status: 401 })
+  const aviso = JSON.parse(corpo) as AvisoResend
+  const dominio = ok(await banco.rpc('hub_receber_dominio')) as string | null
+  const enderecos = aviso.type === 'email.received' ? destinos(aviso, dominio) : []
+  if (enderecos.length === 0) return new Response('ok')
+  const caixas = ok(await banco.from('fin_caixas').select('user_id').in('endereco', enderecos)) as { user_id: string }[]
+  if (caixas.length === 0) return new Response('ok')
+
+  const chave = segredos.resend_receber
+  const id = aviso.data.email_id
+  const [email, anexos] = await Promise.all([buscarEmail(chave, id), anexosDe(chave, id)])
+  const arquivos: { ref: string; nome: string; bytes: Uint8Array; tipo: string }[] = []
+  for (const a of anexos) {
+    const bytes = await baixar(a.download_url, MAX)
+    const tipo = bytes && tipoDe(bytes)
+    if (bytes && tipo && tipo !== 'image/heic') arquivos.push({ ref: `${id}/${a.id}`, nome: a.filename ?? '', bytes, tipo })
+  }
+  for (const { user_id } of caixas)
+    for (const a of arquivos.length > 0 ? arquivos : [null]) {
+      const ref = a?.ref ?? id
+      const novo = ok(await banco.from('fin_emails_vistos').upsert({ user_id, email_ref: ref }, { onConflict: 'user_id,email_ref', ignoreDuplicates: true }).select()) as unknown[]
+      if (novo.length === 0) continue
+      const caminho = a && `${user_id}/${crypto.randomUUID()}`
+      let r: Recebido
+      try {
+        if (caminho) ok(await banco.storage.from(BALDE).upload(caminho, a.bytes, { contentType: a.tipo }))
+        r = await guardar({
+          user_id,
+          origem: 'email',
+          estado: 'lendo',
+          descricao: email.subject?.trim().slice(0, 120) || null,
+          data: hojeBR(),
+          caminho,
+          arquivo_nome: a && (a.nome.trim().slice(0, 120) || 'Conta'),
+          remetente: remetenteDe(email.from),
+          remetente_ok: remetenteCerto(email),
+          email_ref: ref,
+          email_texto: textoDe(email),
+        })
+      } catch (e) {
+        if (caminho) await banco.storage.from(BALDE).remove([caminho])
+        await banco.from('fin_emails_vistos').delete().eq('user_id', user_id).eq('email_ref', ref)
+        throw e
+      }
+      EdgeRuntime.waitUntil(lerContaRecebida(r, a))
+    }
+  return new Response('ok')
+}
+
 async function lerDeNovo(user: string, id: string, novo: string | undefined): Promise<string> {
   const r = ok(await banco.from('fin_recebidos').select('*').eq('id', id).eq('user_id', user).maybeSingle()) as Recebido | null
+  if (r?.origem === 'email' && !r.caminho) {
+    ok(await banco.from('fin_recebidos').update({ estado: 'lendo', lendo_desde: new Date().toISOString(), erro: null }).eq('id', id))
+    return await lerContaRecebida(r, null)
+  }
   if (!r?.caminho) throw new Aviso('Este gasto não está mais na lista.', 404)
   const caminho = novo ?? r.caminho
   // o banco confere o dono de tudo, menos do caminho do arquivo
@@ -242,13 +338,17 @@ async function lerDeNovo(user: string, id: string, novo: string | undefined): Pr
   if (!tipo) throw new Aviso('Só consigo ler foto, print ou PDF.')
   ok(await banco.from('fin_recebidos').update({ estado: 'lendo', lendo_desde: new Date().toISOString(), erro: null, caminho }).eq('id', id))
   if (caminho !== r.caminho) await banco.storage.from(BALDE).remove([r.caminho])
-  return await ler({ ...r, caminho }, bytes, tipo)
+  return r.origem === 'email' ? await lerContaRecebida(r, { bytes, tipo }) : await ler({ ...r, caminho }, bytes, tipo)
 }
 
 async function usuarioDoSite(req: Request): Promise<string> {
   const { data } = await banco.auth.getUser(req.headers.get('Authorization')?.replace(/^Bearer /, '') ?? '')
   if (!data.user) throw new Aviso('Entre no hub de novo.', 401)
   return data.user.id
+}
+
+async function exigirAdmin(user: string) {
+  if (!ok(await banco.from('hub_admins').select('user_id').eq('user_id', user).maybeSingle())) throw new Aviso('Só quem administra o hub pode fazer isso.', 403)
 }
 
 async function atender(req: Request, campos: Map<string, string>, arquivos: File[]): Promise<string> {
@@ -258,8 +358,19 @@ async function atender(req: Request, campos: Map<string, string>, arquivos: File
 
   if (!chave && campos.get('acao') === 'ler') return await lerDeNovo(user, campos.get('id') ?? '', campos.get('caminho'))
   if (!chave && campos.get('acao') === 'fatura') return await fatura(user, arquivos, campos.get('nome') ?? '', campos.get('conta'))
+  if (!chave && campos.get('acao') === 'ligar_email') {
+    await exigirAdmin(user)
+    const antigo = (ok(await banco.from('hub_receber').select('webhook_id').maybeSingle()) as { webhook_id: string } | null)?.webhook_id
+    const dominio = (campos.get('dominio') ?? '').toLowerCase()
+    const chaveResend = campos.get('chaveresend') ?? ''
+    const r = await ligar(chaveResend, dominio, `${Deno.env.get('SUPABASE_URL')}/functions/v1/gastos`)
+    if ('erro' in r) throw new Aviso(r.erro)
+    ok(await banco.rpc('hub_receber_guardar', { p_dominio: dominio, p_chave: chaveResend, p_segredo: r.segredo, p_webhook: r.id }))
+    if (antigo) await r.apagar(antigo)
+    return 'Recebimento ligado.'
+  }
   if (!chave && campos.get('acao') === 'testar') {
-    if (!ok(await banco.from('hub_admins').select('user_id').eq('user_id', user).maybeSingle())) throw new Aviso('Só quem administra o hub pode testar a chave.', 403)
+    await exigirAdmin(user)
     const ia = ok(await banco.rpc('hub_ia_chave')) as string | null
     if (!ia) throw new Aviso('Salve a chave primeiro.')
     await testar(ia)
@@ -277,6 +388,8 @@ async function atender(req: Request, campos: Map<string, string>, arquivos: File
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
+  if (req.headers.has('svix-signature'))
+    return await receberEmail(req).catch((e: Error) => (console.error('email:', e.message), new Response('tente de novo', { status: 500 })))
   const campos = new Map<string, string>()
   const arquivos: File[] = []
   const responder = (mensagem: string, status = 200) =>

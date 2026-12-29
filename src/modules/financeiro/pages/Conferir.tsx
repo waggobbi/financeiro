@@ -5,9 +5,10 @@ import { Icone } from '../../../components/Icone'
 import { Modal } from '../../../components/Modal'
 import { Carregando, Corpo, Topo } from '../../../components/Pagina'
 import { useCarregar } from '../api'
+import { ItemConta } from '../components/ItemConta'
 import { ItemRecebido } from '../components/ItemRecebido'
 import { LancamentoForm } from '../components/LancamentoForm'
-import { carregarConferir, concluir, converter, mandarArquivos, mandarTexto, parecidoCom, type Recebido } from '../recebidos'
+import { carregarConferir, completarCodigos, concluir, senhasDosPdfs, converter, mandarArquivos, mandarTexto, parecidoCom, type Recebido } from '../recebidos'
 
 export function Conferir() {
   const { dados, erro: erroCarga, recarregar } = useCarregar(carregarConferir, [])
@@ -39,9 +40,22 @@ export function Conferir() {
     }
   }, [dados, recarregar])
 
+  // contas que chegaram por e-mail: procura uma vez o QR code e o código de barras nas páginas
+  useEffect(() => {
+    const novas = (dados?.itens ?? []).filter((r) => r.origem === 'email' && r.estado === 'pronto' && r.caminho && !r.codigos_vistos && !tentadas.current.has(r.id))
+    if (novas.length === 0) return
+    for (const r of novas) tentadas.current.add(r.id)
+    void (async () => {
+      const senhas = await senhasDosPdfs()
+      for (const r of novas) await completarCodigos(r, senhas).catch((e: Error) => console.error('Códigos da conta:', e.message))
+      recarregar()
+    })()
+  }, [dados, recarregar])
+
   if (erroCarga) return <Corpo><Erro msg={erroCarga} /></Corpo>
   if (!dados) return <Carregando />
-  const { itens, contas, categorias, grupo, perto } = dados
+  const { itens, contas, categorias, grupo, perto, conhecidos } = dados
+  const escolher = (r: Recebido) => (e: { conta_id: string; categoria_id: string }) => setAjustando({ ...r, conta_id: e.conta_id || null, categoria_id: e.categoria_id || null })
 
   async function fazer(f: () => Promise<string | null>) {
     setErro(null)
@@ -61,7 +75,7 @@ export function Conferir() {
 
   return (
     <>
-      <Topo titulo="Para conferir" acoes={<Link className="btn-topo" to="/financeiro/iphone">Atalhos do iPhone</Link>} />
+      <Topo titulo="Para conferir" acoes={<><Link className="btn-topo" to="/financeiro/contas-por-email">Contas por e-mail</Link><Link className="btn-topo" to="/financeiro/iphone">Atalhos do iPhone</Link></>} />
       <Corpo>
         <div className="mx-auto max-w-2xl">
           <form className="flex flex-wrap items-end gap-2" onSubmit={(e: FormEvent) => (e.preventDefault(), texto.trim() && mandar('texto', async () => (await mandarTexto(texto), setTexto(''))))}>
@@ -86,21 +100,20 @@ export function Conferir() {
           {itens.length === 0 ? (
             <div className="vazio">
               <p className="font-semibold">Nada para conferir.</p>
-              <p className="mt-1">Os gastos que vocês mandarem pelo iPhone aparecem aqui. <Link className="font-bold text-cobalto underline" to="/financeiro/iphone">Configurar o iPhone</Link></p>
+              <p className="mt-1">Os gastos mandados pelo iPhone e as contas que chegam por e-mail aparecem aqui. <Link className="font-bold text-cobalto underline" to="/financeiro/iphone">Configurar o iPhone</Link></p>
             </div>
           ) : (
             <ul className="space-y-3">
-              {itens.map((r) => (
-                <ItemRecebido key={r.id} r={r} parecido={parecidoCom(r, itens, perto)} contas={contas} categorias={categorias} grupo={grupo} fazer={fazer}
-                  onAjustar={(escolhido) => setAjustando({ ...r, conta_id: escolhido.conta_id || null, categoria_id: escolhido.categoria_id || null })} />
-              ))}
+              {itens.map((r) => r.origem === 'email'
+                ? <ItemConta key={r.id} r={r} perto={perto} conhecidos={conhecidos} categorias={categorias} grupo={grupo} fazer={fazer} onAjustar={escolher(r)} />
+                : <ItemRecebido key={r.id} r={r} parecido={parecidoCom(r, itens, perto)} contas={contas} categorias={categorias} grupo={grupo} fazer={fazer} onAjustar={escolher(r)} />)}
             </ul>
           )}
         </div>
       </Corpo>
       {ajustando && (
         <Modal titulo="Conferir e lançar" onClose={() => setAjustando(null)}>
-          {ajustando.caminho && <p className="mb-3 rounded bg-nevoa px-3 py-2 text-sm">O comprovante que chegou vai junto com o lançamento.</p>}
+          {ajustando.caminho && <p className="mb-3 rounded bg-nevoa px-3 py-2 text-sm">{ajustando.origem === 'email' ? 'A conta que chegou, o código de barras e o Pix vão junto.' : 'O comprovante que chegou vai junto com o lançamento.'}</p>}
           <LancamentoForm
             tipoInicial={ajustando.tipo}
             dataInicial={ajustando.data}
@@ -112,7 +125,7 @@ export function Conferir() {
               parcelas: ajustando.parcelas,
               observacao: ajustando.observacao,
               compartilhado: ajustando.dividir,
-              pago: true,
+              pago: ajustando.origem !== 'email',
             }}
             contas={contas}
             categorias={categorias}
