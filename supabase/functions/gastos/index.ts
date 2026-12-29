@@ -5,12 +5,14 @@
 //   texto: "mercado 82,50 dividido"
 //   O arquivo também pode ser o corpo inteiro do pedido, com a chave no cabeçalho "chave": é mais fácil de montar no iPhone.
 //   A resposta é um texto curto, que o atalho mostra como notificação.
-// Do site, com o login: o mesmo formulário sem a chave, {acao: "ler", id, caminho?} e {acao: "testar"}.
+// Do site, com o login: o mesmo formulário sem a chave, {acao: "ler", id, caminho?}, {acao: "testar"} e
+//   acao "fatura" com os arquivos de uma fatura de cartão: vai para fin_importacoes, e o arquivo não é guardado.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
-import { ErroLeitura, lerArquivo, testar, type Opcao } from './ia.ts'
+import { ErroLeitura, lerArquivo, lerFatura, testar, type Opcao, type Uso } from './ia.ts'
 import { lerDinheiro, lerFrase, semAcento } from './texto.ts'
 
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
 const chaves = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}') as Record<string, string>
 const banco = createClient(Deno.env.get('SUPABASE_URL')!, chaves.default ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
 const BALDE = 'comprovantes'
@@ -19,6 +21,7 @@ const MAX = 10 * 1024 * 1024
 const MAX_LER = 7 * 1024 * 1024
 /** Uma chave que vazasse não encheria a lista nem o espaço. */
 const MAX_ESPERANDO = 100
+const MAX_FATURAS = 30
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' }
 const moeda = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v).replace(/\u00a0/g, ' ')
@@ -140,7 +143,6 @@ async function arquivo(user: string, a: File): Promise<string> {
 async function ler(r: Recebido, bytes: Uint8Array, tipo: string): Promise<string> {
   const mudar = async (m: Record<string, unknown>) => void ok(await banco.from('fin_recebidos').update(m).eq('id', r.id))
   const falhou = async (erro: string) => (await mudar({ estado: 'falhou', erro }), `Guardei o comprovante, mas falta preencher. ${erro}`)
-  let reserva: string | null = null
   try {
     // só o navegador do iPhone abre HEIC: o site converte e pede a leitura
     if (tipo === 'image/heic') {
@@ -148,17 +150,11 @@ async function ler(r: Recebido, bytes: Uint8Array, tipo: string): Promise<string
       return 'Guardei a foto. Abra o hub no iPhone para ela ser lida.'
     }
     if (bytes.length > MAX_LER) return await falhou('O arquivo é grande demais para a IA ler.')
-    const chave = ok(await banco.rpc('hub_ia_chave')) as string | null
-    if (!chave) return await falhou('A leitura por IA ainda não foi ligada.')
-    reserva = ok(await banco.rpc('hub_ia_reservar', { p_user: r.user_id })) as string | null
-    if (!reserva) return await falhou('O limite de leituras deste mês acabou.')
     const [contas, categorias] = await Promise.all([
       contasDe(r.user_id),
       banco.from('fin_categorias').select('id, nome').eq('user_id', r.user_id).eq('tipo', 'saida').order('nome').then(ok) as Promise<Opcao[]>,
     ])
-    const { leitura, uso } = await lerArquivo(chave, { tipo, base64: encodeBase64(bytes) }, hojeBR(), contas, categorias)
-    ok(await banco.from('hub_ia_leituras').update(uso).eq('id', reserva))
-    reserva = null
+    const { leitura } = await comIA(r.user_id, (chave) => lerArquivo(chave, { tipo, base64: encodeBase64(bytes) }, hojeBR(), contas, categorias))
     const { data, ...lido } = leitura
     await mudar({
       ...lido,
@@ -170,12 +166,69 @@ async function ler(r: Recebido, bytes: Uint8Array, tipo: string): Promise<string
     })
     return resumo(leitura)
   } catch (e) {
-    const uso = e instanceof ErroLeitura ? e.uso : undefined
-    // o que não foi cobrado não conta no limite
-    if (reserva) await (uso ? banco.from('hub_ia_leituras').update(uso).eq('id', reserva) : banco.from('hub_ia_leituras').delete().eq('id', reserva))
     if (!(e instanceof ErroLeitura)) console.error('ler:', (e as Error).message)
     return await falhou(e instanceof ErroLeitura ? e.message : 'Não consegui ler. Tente de novo.')
   }
+}
+
+/** Conta a leitura no limite do mês e acerta o custo no fim. O que não foi cobrado não conta. */
+async function comIA<T>(user: string, f: (chave: string) => Promise<{ uso: Uso } & T>): Promise<T> {
+  const chave = ok(await banco.rpc('hub_ia_chave')) as string | null
+  if (!chave) throw new ErroLeitura('A leitura por IA ainda não foi ligada.')
+  const reserva = ok(await banco.rpc('hub_ia_reservar', { p_user: user })) as string | null
+  if (!reserva) throw new ErroLeitura('O limite de leituras deste mês acabou.')
+  try {
+    const r = await f(chave)
+    ok(await banco.from('hub_ia_leituras').update(r.uso).eq('id', reserva))
+    return r
+  } catch (e) {
+    const uso = e instanceof ErroLeitura ? e.uso : undefined
+    await (uso ? banco.from('hub_ia_leituras').update(uso).eq('id', reserva) : banco.from('hub_ia_leituras').delete().eq('id', reserva))
+    throw e
+  }
+}
+
+/** Recebe a fatura e lê em segundo plano, porque leva até dois minutos: o site acompanha pela lista. */
+async function fatura(user: string, arquivos: File[], nome: string, conta: string | undefined): Promise<string> {
+  if (arquivos.length === 0 || arquivos.length > 30) throw new Aviso('Mande de 1 a 30 arquivos por fatura.')
+  if (arquivos.reduce((a, f) => a + f.size, 0) > 2 * MAX) throw new Aviso('A fatura passa de 20 MB. Mande em partes.')
+  const partes = await Promise.all(arquivos.map(async (a) => {
+    const bytes = new Uint8Array(await a.arrayBuffer())
+    const tipo = tipoDe(bytes)
+    if (!tipo || tipo === 'image/heic') throw new Aviso('Só consigo ler PDF, foto ou print.')
+    if (bytes.length > MAX_LER) throw new Aviso('O arquivo é grande demais para a IA ler.')
+    return { tipo, base64: encodeBase64(bytes) }
+  }))
+  const cartoes = (await contasDe(user)).filter((c) => c.tipo === 'cartao_credito')
+  const escolhido = cartoes.find((c) => c.id === conta)?.id ?? null
+  const { count, error } = await banco.from('fin_importacoes').select('id', { count: 'exact', head: true }).eq('user_id', user)
+  if (error) throw new Error(error.message)
+  if ((count ?? 0) >= MAX_FATURAS) throw new Aviso(`Há ${count} faturas esperando. Lance ou descarte algumas antes.`)
+  const { id } = ok(await banco.from('fin_importacoes').insert({ user_id: user, arquivo_nome: nome.slice(0, 120) || 'Fatura', conta_id: escolhido }).select('id').single()) as { id: string }
+
+  EdgeRuntime.waitUntil((async () => {
+    try {
+      const [categorias, usadas] = await Promise.all([
+        banco.from('fin_categorias').select('id, nome').eq('user_id', user).eq('tipo', 'saida').order('nome').then(ok) as Promise<Opcao[]>,
+        banco.from('fin_lancamentos').select('descricao, categoria_id').eq('user_id', user).eq('tipo', 'saida').not('categoria_id', 'is', null)
+          .order('created_at', { ascending: false }).limit(1000).then(ok) as Promise<{ descricao: string; categoria_id: string }[]>,
+      ])
+      const { fatura: f } = await comIA(user, (chave) => lerFatura(chave, partes, hojeBR(), cartoes, categorias))
+      // o que a pessoa já escolheu para o mesmo lugar vale mais que o palpite da IA
+      const habito = new Map(usadas.reverse().map((l) => [semAcento(l.descricao), l.categoria_id]))
+      ok(await banco.from('fin_importacoes').update({
+        estado: 'pronta',
+        conta_id: escolhido ?? f.conta_id,
+        fatura: f.fatura,
+        lido: f.lido,
+        itens: f.itens.map((i) => ({ ...i, categoria_id: habito.get(semAcento(i.descricao)) ?? i.categoria_id })),
+      }).eq('id', id))
+    } catch (e) {
+      if (!(e instanceof ErroLeitura)) console.error('fatura:', (e as Error).message)
+      await banco.from('fin_importacoes').update({ estado: 'falhou', erro: e instanceof ErroLeitura ? e.message : 'Não consegui ler. Mande de novo.' }).eq('id', id)
+    }
+  })())
+  return id
 }
 
 async function lerDeNovo(user: string, id: string, novo: string | undefined): Promise<string> {
@@ -204,6 +257,7 @@ async function atender(req: Request, campos: Map<string, string>, arquivos: File
   if (!user) throw new Aviso('Esta chave não vale mais. Crie outra no hub, em Atalhos do iPhone.', 401)
 
   if (!chave && campos.get('acao') === 'ler') return await lerDeNovo(user, campos.get('id') ?? '', campos.get('caminho'))
+  if (!chave && campos.get('acao') === 'fatura') return await fatura(user, arquivos, campos.get('nome') ?? '', campos.get('conta'))
   if (!chave && campos.get('acao') === 'testar') {
     if (!ok(await banco.from('hub_admins').select('user_id').eq('user_id', user).maybeSingle())) throw new Aviso('Só quem administra o hub pode testar a chave.', 403)
     const ia = ok(await banco.rpc('hub_ia_chave')) as string | null

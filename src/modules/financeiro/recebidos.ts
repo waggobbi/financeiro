@@ -143,7 +143,8 @@ async function encolher(caminho: string) {
   }
 }
 
-async function chamar(body: FormData | Record<string, unknown>): Promise<string> {
+/** Chama a função "gastos" com o login de quem está no site. */
+export async function chamar(body: FormData | Record<string, unknown>): Promise<string> {
   const { data, error } = await supabase.functions.invoke<{ mensagem: string }>('gastos', { body })
   if (error instanceof FunctionsHttpError) {
     const corpo = (await (error.context as Response).json().catch(() => ({}))) as { erro?: string }
