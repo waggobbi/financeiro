@@ -1,19 +1,22 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { Erro } from '../../../components/Erro'
 import { LigarContas } from '../../../components/LigarContas'
 import { Modal } from '../../../components/Modal'
 import { Carregando, Corpo, Numero, Topo } from '../../../components/Pagina'
 import { moeda } from '../../../lib/format'
 import { useCarregar } from '../../financeiro/api'
+import { ContaAPagar } from '../components/ContaAPagar'
 import { ContaCasaForm } from '../components/ContaCasaForm'
 import { carregarNos, parte, quandoVence, type ContaCasa } from '../nos'
 
 export function ContasCasa() {
   const nos = useCarregar(carregarNos, [])
+  const navigate = useNavigate()
   const [editando, setEditando] = useState<ContaCasa | 'nova' | null>(null)
   if (nos.erro) return <Corpo><Erro msg={nos.erro} /></Corpo>
   if (!nos.dados) return <Carregando />
-  const { grupo, contas } = nos.dados
+  const { grupo, contas, gastos } = nos.dados
   if (!grupo)
     return (
       <>
@@ -24,6 +27,7 @@ export function ContasCasa() {
   const { eu, outro } = grupo
   // a anual entra dividida por 12, para a média do mês
   const soma = (f: (c: ContaCasa) => number) => contas.reduce((a, c) => a + f(c) / c.intervalo, 0)
+  const chegaram = gastos.filter((g) => (g.codigo_barras || g.pix) && !g.data_pagamento && !g.apagado_em).sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento))
   return (
     <>
       <Topo titulo="Contas da casa" acoes={<button className="btn-topo" onClick={() => setEditando('nova')}>Adicionar conta</button>}>
@@ -31,6 +35,17 @@ export function ContasCasa() {
         <Numero rotulo="Sua parte" valor={moeda(soma((c) => parte(c, eu.id)))} destaque />
       </Topo>
       <Corpo>
+        {chegaram.length > 0 && (
+          <>
+            <section className="mb-9">
+              <h2 className="titulo mb-3">Chegaram por e-mail</h2>
+              <div className="divide-y divide-claro border-y border-claro">
+                {chegaram.map((g) => <ContaAPagar key={g.id} g={g} grupo={grupo} onPagar={() => navigate(`/nos?gasto=${g.id}`)} />)}
+              </div>
+            </section>
+            <h2 className="titulo mb-3">Que se repetem</h2>
+          </>
+        )}
         {contas.length === 0 ? (
           <div className="vazio">Cadastre internet, seguro, IPTU. Cada conta aparece em “A pagar”, no Nós, e entra na soma quando alguém marca como paga.</div>
         ) : (
