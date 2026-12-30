@@ -11,6 +11,7 @@ import { dataBR, hoje, mesAtual, moeda, nomeMes } from '../../../lib/format'
 import { useCadastros, useCarregar } from '../../financeiro/api'
 import { AcertoForm, ConfirmarForm, TabelaConta } from '../components/AcertoForm'
 import { AceitarPassagem } from '../components/Passagem'
+import { ContaAPagar } from '../components/ContaAPagar'
 import { ContaCasaForm } from '../components/ContaCasaForm'
 import { GastoModal } from '../components/GastoModal'
 import { aindaVem, apagarAcerto, carregarNos, contaDoMes, parte, pedirCorrecao, quando, saldoAgora, type Acerto, type Gasto, type Passagem } from '../nos'
@@ -47,8 +48,10 @@ export function Nos() {
   const aberto = gastos.find((g) => g.id === sp.get('gasto') && !g.apagado_em)
   const abrir = (id: string | null) => setSp({ ...(sp.get('mes') ? { mes } : {}), ...(id ? { gasto: id } : {}) })
 
+  // no mês de hoje, também as atrasadas e as dos próximos 30 dias: no fim do mês, o que importa já é do mês que vem
+  const limite = new Date(Date.parse(h) + 30 * 864e5).toISOString().slice(0, 10)
   const previstos = gastos
-    .filter((g) => !g.cartao_nome && !g.data_pagamento && !g.apagado_em && (g.data_vencimento.startsWith(mes) || (mes === mesAtual() && g.data_vencimento < h)))
+    .filter((g) => !g.cartao_nome && !g.data_pagamento && !g.apagado_em && (g.data_vencimento.startsWith(mes) || (mes === mesAtual() && g.data_vencimento <= limite)))
     .sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento))
   const feitos = [
     // compra de cartão aparece somada por cartão; só a apagada aparece aqui, para explicar a mudança
@@ -121,21 +124,9 @@ export function Nos() {
                 <h2 className="titulo">Contas a pagar</h2>
                 <button className="btn-ghost" onClick={() => setTela('conta')}><Icone nome="mais" />Conta que se repete</button>
               </div>
-              {previstos.length === 0 && <div className="vazio">{casa.length === 0 ? 'Cadastre seguro, IPTU, internet: a conta aparece aqui quando for vencer.' : `Nada a pagar em ${nome}.`}</div>}
+              {previstos.length === 0 && <div className="vazio">{casa.length === 0 ? 'Cadastre seguro, IPTU, internet: a conta aparece aqui quando for vencer.' : mes === mesAtual() ? 'Nada a pagar nos próximos 30 dias.' : `Nada a pagar em ${nome}.`}</div>}
               <div className="divide-y divide-claro border-y border-claro empty:hidden">
-                {previstos.map((g) => (
-                  <div key={g.id} className="flex items-center gap-3 py-2">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[17px] font-semibold">{g.descricao}</span>
-                      <span className="text-sm text-suave">
-                        <span className={g.data_vencimento < h ? 'font-bold text-alerta' : ''}>{g.data_vencimento < h ? 'Venceu' : 'Vence'} {diaMes(g.data_vencimento)}</span>
-                        , {g.pago_por === eu.id ? 'você costuma pagar' : `${outro.nome} costuma pagar`}{g.parcela_num && `, parcela ${g.parcela_num} de ${g.num_parcelas}`}
-                      </span>
-                    </span>
-                    <span className="text-[17px] font-bold tabular-nums whitespace-nowrap">{moeda(g.valor)}</span>
-                    <button className="btn-escuro px-3.5" aria-label={`Pagar ${g.descricao}`} onClick={() => abrir(g.id)}>Pagar</button>
-                  </div>
-                ))}
+                {previstos.map((g) => <ContaAPagar key={g.id} g={g} grupo={grupo} onPagar={() => abrir(g.id)} />)}
               </div>
               {casa.length > 0 && <Link className="mt-3 inline-flex min-h-11 items-center font-semibold text-cobalto underline" to="/nos/contas">Ver {casa.length === 1 ? 'a conta cadastrada' : `as ${casa.length} contas cadastradas`}</Link>}
             </section>
