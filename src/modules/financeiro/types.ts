@@ -1,3 +1,5 @@
+import type { TipoConta } from '../../../supabase/functions/gastos/codigos.ts'
+
 export type Tipo = 'entrada' | 'saida'
 
 export type Conta = {
@@ -70,6 +72,10 @@ export type Lancamento = {
   /** só no que o outro lançou: total de parcelas e se é cobrança recorrente */
   nos_parcelas: number | null
   nos_recorrente: boolean
+  /** conta que chegou por e-mail: o serviço, a linha digitável (só números) e o Pix copia e cola */
+  conta_tipo: TipoConta | null
+  codigo_barras: string | null
+  pix: string | null
   /** quantos comprovantes tem (contado na leitura) */
   anexos: number
 }

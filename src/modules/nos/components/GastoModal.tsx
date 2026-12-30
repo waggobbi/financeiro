@@ -5,6 +5,7 @@ import type { Grupo } from '../../../lib/grupo'
 import { dataBR, hoje, moeda, parseValor } from '../../../lib/format'
 import { useCarregar } from '../../financeiro/api'
 import { CampoEtiquetas } from '../../financeiro/components/CampoEtiquetas'
+import { CodigosPagamento } from '../../financeiro/components/CodigosPagamento'
 import type { Categoria, Conta } from '../../financeiro/types'
 import { contaPadrao, apagarGasto, meuLado, pagarGasto, parte, pedirCorrecao, salvarMeuLado, type Gasto } from '../nos'
 import { CampoCategoria, CampoConta } from './Campos'
@@ -81,6 +82,7 @@ function PagarForm({ grupo, gasto, contas, onPronto }: Props) {
       <p>
         {gasto.data_vencimento < hoje() ? 'Venceu' : 'Vence'} em {dataBR(gasto.data_vencimento)}. {gasto.pago_por === grupo.eu.id ? 'Costuma ser paga por você.' : `Costuma ser paga por ${grupo.outro.nome}.`}
       </p>
+      <CodigosPagamento pix={gasto.pix} linha={gasto.codigo_barras} valor={gasto.valor} />
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
           <span className="label">Quanto você pagou (R$)</span>

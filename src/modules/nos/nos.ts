@@ -30,6 +30,9 @@ export type Gasto = {
   num_parcelas: number | null
   entra_em: string | null
   parte_outro: number | null
+  /** conta que chegou por e-mail: linha digitável e Pix copia e cola */
+  codigo_barras: string | null
+  pix: string | null
   estorno: boolean
   recorrente: boolean
 }

@@ -6,6 +6,7 @@ import { Cartoes } from './pages/Cartoes'
 import { Cofrinhos } from './pages/Cofrinhos'
 import { Conferir } from './pages/Conferir'
 import { Contas } from './pages/Contas'
+import { ContasPorEmail } from './pages/ContasPorEmail'
 import { Emails } from './pages/Emails'
 import { Etiquetas } from './pages/Etiquetas'
 import { Importar } from './pages/Importar'
@@ -35,6 +36,7 @@ export const financeiro: HubModule = {
   rotas: [
     { path: 'financeiro', element: <ResumoFinanceiro /> },
     { path: 'financeiro/conferir', element: <Conferir /> },
+    { path: 'financeiro/contas-por-email', element: <ContasPorEmail /> },
     { path: 'financeiro/iphone', element: <Iphone /> },
     { path: 'financeiro/lancamentos', element: <Lancamentos /> },
     { path: 'financeiro/cartoes', element: <Cartoes /> },

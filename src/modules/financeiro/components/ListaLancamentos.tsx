@@ -8,6 +8,7 @@ import { excluirLancamento, marcarPago } from '../api'
 import { linkFatura, linkGasto, recorrente } from '../faturas'
 import type { Categoria, Conta, Lancamento } from '../types'
 import { LancamentoForm } from './LancamentoForm'
+import { PagarConta } from './PagarConta'
 import { Marcas } from './Marcas'
 
 export function ListaLancamentos({
@@ -24,6 +25,7 @@ export function ListaLancamentos({
   vazio?: string
 }) {
   const [editando, setEditando] = useState<Lancamento | null>(null)
+  const [pagando, setPagando] = useState<Lancamento | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const contaMap = Object.fromEntries(contas.map((c) => [c.id, c]))
   const catMap = Object.fromEntries(categorias.map((c) => [c.id, c]))
@@ -79,6 +81,7 @@ export function ListaLancamentos({
               </button>
               <div className={`whitespace-nowrap text-right text-[17px] font-bold tabular-nums ${l.tipo === 'entrada' ? 'text-cobalto' : ''}`}>
                 {l.tipo === 'entrada' ? '+' : '−'} {moeda(l.valor)}
+                {pendente && (l.pix || l.codigo_barras) && <button type="button" className="btn-escuro ml-auto mt-1 flex px-3 text-base" aria-label={`Pagar ${l.descricao}`} onClick={() => setPagando(l)}>Pagar</button>}
               </div>
               <button
                 className="btn-danger w-11 shrink-0 px-0"
@@ -92,6 +95,7 @@ export function ListaLancamentos({
           )
         })}
       </div>
+      {pagando && <PagarConta l={pagando} onFechar={() => setPagando(null)} onPago={() => (setPagando(null), onMudou())} />}
       {editando && (
         <Modal titulo="Editar lançamento" onClose={() => setEditando(null)}>
           <LancamentoForm inicial={editando} contas={contas} categorias={categorias} onSalvo={() => (setEditando(null), onMudou())} />

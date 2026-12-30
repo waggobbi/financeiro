@@ -3,17 +3,19 @@ import { buscarGrupo } from '../../lib/grupo'
 import { supabase } from '../../lib/supabase'
 import { COLUNAS_LANC, lerLancamento, listarCategorias, listarContas, marcarPago, type LinhaLanc } from './api'
 import { BALDE, preparar } from './comprovantes'
+import { valorDaLinha, type TipoConta } from '../../../supabase/functions/gastos/codigos.ts'
 import type { Lancamento, Tipo } from './types'
 
 /** Gasto que chegou do iPhone ou do site e ainda não virou lançamento. Quem grava é a função "gastos". */
 export type Recebido = {
   id: string
-  origem: 'apple_pay' | 'arquivo' | 'texto'
+  origem: 'apple_pay' | 'arquivo' | 'texto' | 'email'
   estado: 'lendo' | 'pronto' | 'falhou' | 'converter'
   erro: string | null
   tipo: Tipo
   descricao: string | null
   valor: number | null
+  /** na conta que chegou por e-mail, o vencimento */
   data: string
   parcelas: number | null
   conta_id: string | null
@@ -26,6 +28,16 @@ export type Recebido = {
   arquivo_nome: string | null
   created_at: string
   lendo_desde: string | null
+  /** daqui para baixo, só na conta que chegou por e-mail */
+  conta_tipo: TipoConta | null
+  codigo_barras: string | null
+  pix: string | null
+  remetente: string | null
+  /** o servidor de e-mail confirmou o remetente; nulo = não soube dizer */
+  remetente_ok: boolean | null
+  email_texto: string | null
+  /** o site já procurou os códigos nas páginas */
+  codigos_vistos: boolean
 }
 
 export type UsoIA = { pronta: boolean; limite: number; leituras: number; custo: number }
@@ -53,15 +65,21 @@ export async function carregarConferir() {
     const travou = r.estado === 'lendo' && Date.now() - Date.parse(r.lendo_desde ?? r.created_at) > 120_000
     return travou ? { ...item, estado: 'falhou' as const, erro: 'A leitura parou no meio.' } : item
   })
-  const [contas, categorias, grupo, perto] = await Promise.all([listarContas(), listarCategorias(), buscarGrupo(), lancadosPerto(itens)])
-  return { itens, contas, categorias, grupo, perto }
+  const [contas, categorias, grupo, perto, conhecidos] = await Promise.all([
+    listarContas(), listarCategorias(), buscarGrupo(), lancadosPerto(itens),
+    supabase.from('fin_remetentes').select('email').then(ok) as Promise<{ email: string }[]>,
+  ])
+  return { itens, contas, categorias, grupo, perto, conhecidos: conhecidos.map((c) => c.email) }
 }
+
+/** Quantos dias o vencimento da conta pode mudar de um mês para o outro. */
+const FOLGA_CONTA = 15
 
 /** Lançamentos com data próxima à dos itens, para avisar quando um gasto parece repetido. */
 async function lancadosPerto(itens: Recebido[]): Promise<Lancamento[]> {
-  const datas = itens.filter((r) => r.valor != null).map((r) => r.data).sort()
+  const datas = itens.filter((r) => r.valor != null || r.origem === 'email').map((r) => r.data).sort()
   if (datas.length === 0) return []
-  const [de, ate] = [dias(datas[0], -10), dias(datas.at(-1)!, 10)]
+  const [de, ate] = [dias(datas[0], -FOLGA_CONTA), dias(datas.at(-1)!, FOLGA_CONTA)]
   const d = ok(
     await supabase.from('fin_lancamentos').select(COLUNAS_LANC)
       .or(`and(data_compra.gte.${de},data_compra.lte.${ate}),and(data_compra.is.null,data_vencimento.gte.${de},data_vencimento.lte.${ate})`),
@@ -76,7 +94,7 @@ export type Parecido = { recebido: Recebido } | { lancado: Lancamento }
  * dois cafés iguais no mesmo dia também existem, então quem decide é a pessoa.
  */
 export function parecidoCom(r: Recebido, itens: Recebido[], perto: Lancamento[]): Parecido | null {
-  if (r.valor == null) return null
+  if (r.valor == null || r.origem === 'email') return null
   const igual = (a: number, b: number) => Math.abs(a - b) < 0.005
   const lancado = perto.find((l) => {
     if (l.tipo !== r.tipo) return false
@@ -89,12 +107,65 @@ export function parecidoCom(r: Recebido, itens: Recebido[], perto: Lancamento[])
   if (lancado) return { lancado }
   const i = itens.indexOf(r)
   // o par é avisado uma vez só, no que chegou por último
-  const recebido = itens.slice(i + 1).find((o) => o.valor != null && o.tipo === r.tipo && igual(o.valor, r.valor!) && distancia(o.data, r.data) <= 2)
+  const recebido = itens.slice(i + 1).find((o) => o.valor != null && o.origem !== 'email' && o.tipo === r.tipo && igual(o.valor, r.valor!) && distancia(o.data, r.data) <= 2)
   return recebido ? { recebido } : null
 }
 
 /** Conta a pagar que este gasto quita: é minha, está em aberto e não é de cartão nem do Nós. */
 export const quita = (l: Lancamento) => !l.data_pagamento && !l.fatura && !l.nos_gasto_id
+
+const NOMES_DE_CONTA: Partial<Record<TipoConta, RegExp>> = {
+  luz: /\b(luz|energia|eletrica|elektro|neoenergia|cpfl|enel)\b/, agua: /\b(agua|esgoto|daae|sabesp|saneamento)\b/, gas: /\bgas\b/, internet: /\b(internet|wi-?fi|banda larga|fibra)\b/,
+  telefone: /\b(telefone|celular|plano)\b/, condominio: /\bcondominio\b/, aluguel: /\baluguel\b/, imposto: /\b(iptu|ipva|imposto|taxa)\b/,
+}
+const simples = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+/** A conta que chegou já está no hub: lançada com o mesmo código, ou prevista para esses dias e ainda sem código. */
+export function contaNoHub(r: Recebido, perto: Lancamento[]): { lancada: Lancamento } | { prevista: Lancamento } | null {
+  if (r.origem !== 'email' || r.estado !== 'pronto') return null
+  const lancada = perto.find((l) => (r.codigo_barras && l.codigo_barras === r.codigo_barras) || (r.pix && l.pix === r.pix))
+  if (lancada) return { lancada }
+  const nome = r.conta_tipo && NOMES_DE_CONTA[r.conta_tipo]
+  const serve = (l: Lancamento) =>
+    l.tipo === 'saida' && !l.data_pagamento && !l.fatura && !l.codigo_barras && !l.pix && distancia(l.data_vencimento, r.data) <= FOLGA_CONTA &&
+    ((l.conta_tipo != null && l.conta_tipo === r.conta_tipo && r.conta_tipo !== 'outra') || nome?.test(simples(l.descricao)) || simples(l.descricao) === simples(r.descricao ?? ''))
+  const prevista = perto.filter(serve).sort((a, b) => distancia(a.data_vencimento, r.data) - distancia(b.data_vencimento, r.data))[0]
+  return prevista ? { prevista } : null
+}
+
+/** Acerta valor e vencimento da conta prevista e leva para ela o código, o Pix e o arquivo. */
+export async function preencherPrevista(r: Recebido, l: Lancamento) {
+  const sobrou = ok(await supabase.rpc('fin_recebido_prevista', { p_id: r.id, p_lancamento: l.id })) as string | null
+  if (sobrou) await supabase.storage.from(BALDE).remove([sobrou])
+}
+
+/** Procura nas páginas o QR code do Pix e o código de barras, que muitas vezes só existem como desenho. */
+export async function completarCodigos(r: Recebido, senhas: string[]) {
+  const blob = ok(await supabase.storage.from(BALDE).download(r.caminho!))
+  const { codigosDoArquivo } = await import('./codigosDoArquivo')
+  const lidos = await codigosDoArquivo(blob, senhas)
+  // o valor do código tem dígito verificador, então vale mais que o lido pela IA
+  const valor = (!r.codigo_barras && lidos.linha && valorDaLinha(lidos.linha)) || r.valor
+  ok(await supabase.from('fin_recebidos').update({ pix: r.pix ?? lidos.pix, codigo_barras: r.codigo_barras ?? lidos.linha, valor, codigos_vistos: true }).eq('id', r.id))
+}
+
+export async function carregarCaixa() {
+  const [caixa, dominio, souAdmin, receber] = await Promise.all([
+    supabase.from('fin_caixas').select('endereco, senhas').maybeSingle().then((r) => (r.error ? ok(r) : r.data)) as Promise<{ endereco: string; senhas: string[] } | null>,
+    supabase.rpc('hub_receber_dominio').then((r) => (r.error ? ok(r) : r.data)) as Promise<string | null>,
+    supabase.rpc('hub_sou_admin').then(ok) as Promise<boolean>,
+    supabase.from('hub_receber').select('dominio, chave_final').maybeSingle().then((r) => (r.error ? ok(r) : r.data)) as Promise<{ dominio: string; chave_final: string } | null>,
+  ])
+  return { caixa, dominio, admin: souAdmin ? { receber } : null }
+}
+export const senhasDosPdfs = async () => ((await supabase.from('fin_caixas').select('senhas').maybeSingle()).data as { senhas: string[] } | null)?.senhas ?? []
+export const criarCaixa = async () => void ok(await supabase.rpc('fin_caixa_criar'))
+export async function salvarSenhas(senhas: string[]) {
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) throw new Error('Sua sessão terminou. Entre de novo.')
+  ok(await supabase.from('fin_caixas').update({ senhas }).eq('user_id', data.session.user.id))
+}
+export const ligarRecebimento = (dominio: string, chaveResend: string) => chamar({ acao: 'ligar_email', dominio, chaveResend })
 
 export async function descartar(r: Recebido) {
   ok(await supabase.from('fin_recebidos').delete().eq('id', r.id))

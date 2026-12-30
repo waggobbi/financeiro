@@ -70,9 +70,17 @@ da.linhas.fin_cartoes_vistos = ok(await chefe.from('fin_cartoes_vistos').insert(
 const importacao = (quem, resto) => chefe.from('fin_importacoes').insert({ user_id: quem.id, estado: 'pronta', arquivo_nome: 'fatura.pdf', ...resto }).select().single()
 da.linhas.fin_importacoes = ok(await importacao(ana, { conta_id: da.cartao.id, itens: [{ descricao: 'Presente' }] }), 'fin_importacoes')
 
+// contas por e-mail
+const LINHA = '836200000013874500481237456789012345567890123456'
+const enderecoAna = ok(await ana.c.rpc('fin_caixa_criar'), 'endereço')
+ok(await ana.c.from('fin_caixas').update({ senhas: ['12345'] }).eq('user_id', ana.id), 'senhas')
+da.linhas.fin_caixas = ok(await ana.c.from('fin_caixas').select().single(), 'fin_caixas')
+conferir(da.linhas.fin_caixas.endereco === enderecoAna && da.linhas.fin_caixas.senhas[0] === '12345', 'a caixa da Ana não ficou guardada')
+da.linhas.fin_remetentes = ok(await chefe.from('fin_remetentes').insert({ user_id: ana.id, email: 'luz@exemplo.test' }).select().single(), 'fin_remetentes')
+
 // 1. toda tabela e view publicada pela API: a Bia só vê o que é dela, e quem não entrou não vê nada
 const api = await (await fetch(`${URL_API}/rest/v1/`, { headers: { apikey: env.SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SERVICE_ROLE_KEY}` } })).json()
-const DO_HUB = ['hub_admins', 'hub_email_remetente', 'hub_grupos', 'hub_membros', 'hub_convites', 'hub_ia', 'hub_ia_leituras', 'nos_gastos', 'nos_contas_casa', 'nos_acertos', 'nos_passagens'] // testadas à parte, nos itens 5 a 9
+const DO_HUB = ['hub_admins', 'hub_receber', 'fin_emails_vistos', 'hub_email_remetente', 'hub_grupos', 'hub_membros', 'hub_convites', 'hub_ia', 'hub_ia_leituras', 'nos_gastos', 'nos_contas_casa', 'nos_acertos', 'nos_passagens'] // testadas à parte, nos itens 5 a 9
 const tabelas = Object.keys(api.definitions)
 conferir(tabelas.length > 10, 'a lista de tabelas da API veio vazia')
 const visitante = createClient(URL_API, env.PUBLISHABLE_KEY ?? env.ANON_KEY, semSessao)
@@ -148,6 +156,24 @@ ok(await bia.c.rpc('fin_recebido_lancado', { p_id: daBia.id, p_lancamento: db.la
 conferir(ok(await bia.c.from('fin_cartoes_vistos').select('*'), 'vistos').length === 0, 'a Bia ligou um cartão à conta da Ana')
 for (const [f, args] of [['fin_atalho_dono', { p_chave: chaveAna }], ['hub_ia_chave', {}], ['hub_ia_reservar', { p_user: bia.id }]])
   await nega(`função ${f} liberada`, bia.c.rpc(f, args))
+// contas por e-mail
+await nega('fin_emails_vistos: visível', bia.c.from('fin_emails_vistos').select('*'))
+const contaDe = (quem, resto) => recebido(quem, { origem: 'email', descricao: 'Luz', valor: 187.45, data: '2026-01-15', conta_tipo: 'luz', codigo_barras: LINHA, remetente: 'luz@exemplo.test', remetente_ok: true, ...resto })
+const contaAna = ok(await contaDe(ana), 'conta da Ana')
+const contaBia = ok(await contaDe(bia), 'conta da Bia')
+const luz = async (p) => ok(await p.c.from('fin_lancamentos').insert({ ...lanc, descricao: 'Luz', valor: 200 }).select().single(), 'luz')
+const [luzAna, luzBia] = [await luz(ana), await luz(bia)]
+await nega('a Bia usou a conta que chegou para a Ana', bia.c.rpc('fin_recebido_prevista', { p_id: contaAna.id, p_lancamento: luzBia.id }))
+await nega('a Bia preencheu a conta prevista da Ana', bia.c.rpc('fin_recebido_prevista', { p_id: contaBia.id, p_lancamento: luzAna.id }))
+await bia.c.from('fin_recebidos').update({ codigo_barras: null }).eq('id', contaAna.id)
+await nega('o site mudou o remetente', ana.c.from('fin_recebidos').update({ remetente_ok: true }).eq('id', contaAna.id))
+await nega('o site escolheu o próprio endereço', ana.c.from('fin_caixas').update({ endereco: 'facil-de-adivinhar' }).eq('user_id', ana.id))
+ok(await ana.c.rpc('fin_recebido_prevista', { p_id: contaAna.id, p_lancamento: luzAna.id }), 'preencher a prevista')
+const paga = ok(await ana.c.from('fin_lancamentos').select('*').eq('id', luzAna.id).single(), 'luz da Ana')
+conferir(Number(paga.valor) === 187.45 && paga.data_vencimento === '2026-01-15' && paga.codigo_barras === LINHA && paga.conta_tipo === 'luz', 'a conta prevista não recebeu os dados da que chegou')
+await nega('a mesma conta foi usada duas vezes', ana.c.rpc('fin_recebido_prevista', { p_id: contaAna.id, p_lancamento: luzAna.id }))
+for (const [f, args] of [['hub_receber_segredos', {}], ['hub_receber_guardar', { p_dominio: 'x.test', p_chave: 'x', p_segredo: 'x', p_webhook: 'x' }]])
+  await nega(`função ${f} liberada`, bia.c.rpc(f, args))
 // faturas importadas
 const daFatura = ok(await importacao(bia, {}), 'fatura da Bia')
 const compraLida = { tipo: 'saida', descricao: 'Livro', valor: 30, data: '2026-01-05', forma: 'avista' }
@@ -179,7 +205,8 @@ await nega('hub_ia_leituras: visível', bia.c.from('hub_ia_leituras').select('*'
 await nega('a Bia trocou a chave da IA', bia.c.rpc('hub_ia_salvar_chave', { p_chave: 'sk-ant-api03-123456789012345678901234' }))
 await bia.c.from('hub_ia').update({ limite_mes: 5000 }).eq('unico', true)
 conferir(ok(await chefe.from('hub_ia').select('limite_mes').single(), 'hub_ia').limite_mes !== 5000, 'a Bia mudou o limite de leituras')
-for (const t of ['hub_admins', 'hub_email_remetente', 'hub_ia']) conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: visível para quem não administra`)
+ok(await chefe.rpc('hub_receber_guardar', { p_dominio: 'contas.exemplo.test', p_chave: 're_1234567890', p_segredo: 'whsec_eA==', p_webhook: 'w' }), 'recebimento')
+for (const t of ['hub_admins', 'hub_email_remetente', 'hub_ia', 'hub_receber']) conferir(ok(await bia.c.from(t).select('*'), t).length === 0, `${t}: visível para quem não administra`)
 
 // 6. grupo: a Ana e o Caio ligam as contas; a Bia fica de fora
 const caio = await pessoa('caio')
@@ -208,7 +235,7 @@ await nega('a Bia guardou foto sem grupo', bia.c.rpc('hub_guardar_foto', { p_fot
 await nega('foto que não é imagem foi aceita', ana.c.rpc('hub_guardar_foto', { p_foto: 'javascript:alert(1)' }))
 await nega('a Ana entrou em dois grupos', ana.c.rpc('hub_convidar', { p_email: bia.email, p_nome: 'Ana' }))
 // estar no grupo não abre o financeiro
-for (const t of tabelas.filter((t) => t.startsWith('fin_')))
+for (const t of tabelas.filter((t) => t.startsWith('fin_') && !DO_HUB.includes(t)))
   conferir(ok(await caio.c.from(t).select('*'), t).length === 0, `${t}: o Caio vê o que é só da Ana`)
 
 // 7. Nós: a Ana paga R$ 200,01 do mercado, com conta, categoria e observação que são só dela
@@ -239,7 +266,7 @@ for (const t of ['nos_gastos', 'nos_contas_casa', 'nos_acertos']) {
   }
 }
 // o Caio está no grupo, mas só vê a própria parte no financeiro
-for (const t of tabelas.filter((t) => t.startsWith('fin_') && t !== 'fin_saldos'))
+for (const t of tabelas.filter((t) => t.startsWith('fin_') && t !== 'fin_saldos' && !DO_HUB.includes(t)))
   conferir(ok(await caio.c.from(t).select('*'), t).every((l) => l.user_id === caio.id), `${t}: o Caio vê linhas da Ana`)
 conferir(ok(await caio.c.from('fin_saldos').select('*'), 'fin_saldos').length === 0, 'fin_saldos: o Caio vê saldo da Ana')
 
@@ -291,6 +318,14 @@ const parteNova = await parteDe(caio)
 conferir(Number(parteNova.valor) === 90 && parteNova.observacao === 'minha nota', 'a parte do Caio não acompanhou a correção')
 ok(await caio.c.rpc('nos_pagar', { p_id: aluguel[0].id, p_valor: 620, p_data: hojeBR, p_conta: null }), 'aluguel')
 await nega('o aluguel foi pago duas vezes', ana.c.rpc('nos_pagar', { p_id: aluguel[0].id, p_valor: 620, p_data: hojeBR, p_conta: null }))
+// a fatura que chegou para o Caio acerta a conta prevista dos dois
+const seguinte = aluguel[1]
+const lancSeguinte = ok(await caio.c.from('fin_lancamentos').select('*').eq('nos_gasto_id', seguinte.id).single(), 'aluguel seguinte')
+const contaCaio = ok(await contaDe(caio, { valor: 640, data: seguinte.data_vencimento }), 'conta do Caio')
+ok(await caio.c.rpc('fin_recebido_prevista', { p_id: contaCaio.id, p_lancamento: lancSeguinte.id }), 'prevista dos dois')
+const acertada = ok(await ana.c.from('nos_gastos').select('*').eq('id', seguinte.id).single(), 'conta acertada')
+conferir(Number(acertada.valor) === 640 && acertada.codigo_barras === LINHA, 'a conta dos dois não recebeu os dados da que chegou')
+conferir(Number(ok(await ana.c.from('fin_lancamentos').select('valor').eq('nos_gasto_id', seguinte.id).single(), 'parte').valor) === 320, 'a parte da Ana não acompanhou a conta que chegou')
 ok(await caio.c.rpc('nos_confirmar_acerto', { p_id: acerto.id, p_conta: null }), 'confirmar')
 await nega('o Caio apagou um acerto confirmado da Ana', caio.c.rpc('nos_apagar_acerto', { p_id: acerto.id }))
 // gasto que é todo do Caio: sai da conta da Ana, mas não é gasto dela
@@ -490,7 +525,7 @@ conferir((await um(ana.c, 'fin_contas', { id: da.cartao.id }, 'cartão')).ativo,
 ok(await caio.c.from('fin_lancamentos').update({ valor: 40, valor_compra: 80 }).eq('id', jantarCaio.id), 'o Caio corrige o que recebeu')
 conferir(Number((await de(ana, 'Jantar'))[0].valor) === 40, 'a correção do jantar não chegou à Ana')
 
-for (const t of tabelas.filter((t) => t.startsWith('fin_') && t !== 'fin_saldos'))
+for (const t of tabelas.filter((t) => t.startsWith('fin_') && t !== 'fin_saldos' && !DO_HUB.includes(t)))
   for (const [quem, p] of [['a Ana', ana], ['o Caio', caio], ['a Bia', bia]])
     conferir(ok(await p.c.from(t).select('*'), t).every((l) => l.user_id === p.id), `${t}: ${quem} vê linhas de outra pessoa`)
 const cheiaAntes = (await noCaio()).reduce((a, l) => a + Number(l.valor_compra ?? l.valor), 0)
